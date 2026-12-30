@@ -1,0 +1,473 @@
+[
+  {
+    "archetype": "multimodal_rugged_funnel",
+    "track": "surrogate",
+    "skill_id": "InventSurrogateHybrid",
+    "innovation_id": "prior_fp_rugged_rbf_trend",
+    "innovation_type": "surrogate_invention",
+    "parameters": {
+      "surrogate_family": "rbf_trend",
+      "gp_weight": 0.30,
+      "trend_weight": 0.52,
+      "local_weight": 0.18,
+      "ard_strength": 0.55,
+      "ridge_noise": 0.015,
+      "length_scale": 0.28,
+      "uncertainty_weight": 0.62,
+      "novelty_weight": 0.48,
+      "acquisition_mode": "pbi_lcb"
+    },
+    "acquisition_expression": "0.55 * tchebycheff + 0.45 * pbi - 0.30 * ehvi_proxy - 0.25 * uncertainty_weight * uncertainty - 0.20 * novelty_weight * novelty",
+    "novelty_claim": "global ridge linear trend plus radial basis residual calibrated for rugged multimodal funnels",
+    "validation_plan": {"metric": "calibration_error_and_hv"},
+    "score": 0.34,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.35,
+      "ruggedness": 0.80,
+      "axis_skew": 0.25,
+      "manifold_degeneracy": 0.15,
+      "discontinuity": 0.20
+    },
+    "state": {
+      "rank_reliability": 0.42,
+      "calibration_error": 0.72,
+      "acquisition_error": 0.70,
+      "stagnation": 0.45,
+      "diversity_deficit": 0.28,
+      "coverage_deficit": 0.48,
+      "hv_improvement": 0.0,
+      "remaining_budget": 480
+    }
+  },
+  {
+    "archetype": "multimodal_rugged_funnel",
+    "track": "evolution",
+    "skill_id": "InventMutationOperator",
+    "innovation_id": "prior_fp_rugged_cauchy_escape",
+    "innovation_type": "operator_synthesis",
+    "parameters": {
+      "mutation_scale": 0.28,
+      "exploration_weight": 0.52,
+      "formula_mix_weight": 0.24
+    },
+    "operator_expression": "parent + 0.58 * pbest_diff + 0.28 * rand_diff + scale * 0.22 * tanh(cauchy)",
+    "novelty_claim": "heavy-tailed bounded Cauchy escape coupled with pbest convergence for rugged traps",
+    "validation_plan": {"screening_budget": 25},
+    "score": 0.33,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.35,
+      "ruggedness": 0.80,
+      "axis_skew": 0.25,
+      "manifold_degeneracy": 0.15,
+      "discontinuity": 0.20
+    },
+    "state": {
+      "rank_reliability": 0.42,
+      "calibration_error": 0.72,
+      "acquisition_error": 0.70,
+      "stagnation": 0.55,
+      "diversity_deficit": 0.35,
+      "coverage_deficit": 0.48,
+      "hv_improvement": 0.0,
+      "remaining_budget": 400
+    }
+  },
+  {
+    "archetype": "axis_skewed_manifold",
+    "track": "population",
+    "skill_id": "InventPopulationMechanism",
+    "innovation_id": "prior_fp_axis_skew_balance",
+    "innovation_type": "population_invention",
+    "parameters": {
+      "selection_strategy": "active_manifold",
+      "reference_bias": 0.58,
+      "niche_penalty": 3.0,
+      "offspring_multiplier": 2.0,
+      "elite_fraction": 0.24
+    },
+    "novelty_claim": "axis-balanced reference mating and niche preservation for density-skewed Pareto fronts",
+    "validation_plan": {"metric": "coverage_deficit"},
+    "score": 0.35,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.72,
+      "ruggedness": 0.28,
+      "axis_skew": 0.82,
+      "manifold_degeneracy": 0.22,
+      "discontinuity": 0.25
+    },
+    "state": {
+      "rank_reliability": 0.65,
+      "calibration_error": 0.32,
+      "acquisition_error": 0.32,
+      "stagnation": 0.30,
+      "diversity_deficit": 0.38,
+      "coverage_deficit": 0.72,
+      "hv_improvement": 0.02,
+      "remaining_budget": 450
+    }
+  },
+  {
+    "archetype": "axis_skewed_manifold",
+    "track": "surrogate",
+    "skill_id": "InventSurrogateHybrid",
+    "innovation_id": "prior_fp_axis_skew_hybrid",
+    "innovation_type": "surrogate_invention",
+    "parameters": {
+      "surrogate_family": "hybrid_gp_trend",
+      "gp_weight": 0.50,
+      "trend_weight": 0.35,
+      "local_weight": 0.15,
+      "ard_strength": 0.55,
+      "ridge_noise": 0.004,
+      "length_scale": 0.23,
+      "uncertainty_weight": 0.54,
+      "novelty_weight": 0.52,
+      "acquisition_mode": "ehvi_niche"
+    },
+    "acquisition_expression": "0.48 * tchebycheff + 0.36 * pbi - 0.44 * ehvi_proxy - 0.22 * uncertainty_weight * uncertainty - 0.28 * novelty_weight * angle_diversity",
+    "novelty_claim": "angle-diversity prioritized GP+trend ensemble countering objective axis starvation",
+    "validation_plan": {"metric": "hypervolume"},
+    "score": 0.34,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.72,
+      "ruggedness": 0.28,
+      "axis_skew": 0.82,
+      "manifold_degeneracy": 0.22,
+      "discontinuity": 0.25
+    },
+    "state": {
+      "rank_reliability": 0.65,
+      "calibration_error": 0.32,
+      "acquisition_error": 0.32,
+      "stagnation": 0.30,
+      "diversity_deficit": 0.38,
+      "coverage_deficit": 0.72,
+      "hv_improvement": 0.02,
+      "remaining_budget": 450
+    }
+  },
+  {
+    "archetype": "degenerate_manifold",
+    "track": "population",
+    "skill_id": "InventPopulationMechanism",
+    "innovation_id": "prior_fp_degenerate_fps",
+    "innovation_type": "population_invention",
+    "parameters": {
+      "selection_strategy": "active_manifold",
+      "reference_bias": 0.76,
+      "niche_penalty": 2.6,
+      "offspring_multiplier": 2.2,
+      "elite_fraction": 0.22
+    },
+    "novelty_claim": "SVD-gated FPS active-manifold relocation onto low-dimensional Pareto curves",
+    "validation_plan": {"metric": "coverage_deficit"},
+    "score": 0.36,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.68,
+      "ruggedness": 0.30,
+      "axis_skew": 0.22,
+      "manifold_degeneracy": 0.85,
+      "discontinuity": 0.18
+    },
+    "state": {
+      "rank_reliability": 0.64,
+      "calibration_error": 0.34,
+      "acquisition_error": 0.34,
+      "stagnation": 0.28,
+      "diversity_deficit": 0.32,
+      "coverage_deficit": 0.74,
+      "hv_improvement": 0.02,
+      "remaining_budget": 450
+    }
+  },
+  {
+    "archetype": "degenerate_manifold",
+    "track": "surrogate",
+    "skill_id": "InventSurrogateHybrid",
+    "innovation_id": "prior_fp_degenerate_hybrid",
+    "innovation_type": "surrogate_invention",
+    "parameters": {
+      "surrogate_family": "hybrid_gp_trend",
+      "gp_weight": 0.48,
+      "trend_weight": 0.36,
+      "local_weight": 0.16,
+      "ard_strength": 0.60,
+      "ridge_noise": 0.003,
+      "length_scale": 0.22,
+      "uncertainty_weight": 0.48,
+      "novelty_weight": 0.46,
+      "acquisition_mode": "pbi_lcb"
+    },
+    "acquisition_expression": "0.52 * tchebycheff + 0.48 * pbi - 0.42 * ehvi_proxy - 0.18 * uncertainty_weight * uncertainty - 0.24 * novelty_weight * niche_sparsity",
+    "novelty_claim": "ARD hybrid surrogate paired with niche-sparsity decomposition for degenerate manifolds",
+    "validation_plan": {"metric": "hypervolume"},
+    "score": 0.35,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.68,
+      "ruggedness": 0.30,
+      "axis_skew": 0.22,
+      "manifold_degeneracy": 0.85,
+      "discontinuity": 0.18
+    },
+    "state": {
+      "rank_reliability": 0.64,
+      "calibration_error": 0.34,
+      "acquisition_error": 0.34,
+      "stagnation": 0.28,
+      "diversity_deficit": 0.32,
+      "coverage_deficit": 0.74,
+      "hv_improvement": 0.02,
+      "remaining_budget": 450
+    }
+  },
+  {
+    "archetype": "disconnected_front",
+    "track": "surrogate",
+    "skill_id": "SwitchSurrogateFamily",
+    "innovation_id": "prior_fp_disconnected_kriging",
+    "innovation_type": "surrogate_invention",
+    "parameters": {
+      "surrogate_family": "matern52_gp",
+      "gp_weight": 0.78,
+      "trend_weight": 0.08,
+      "local_weight": 0.14,
+      "ard_strength": 0.50,
+      "ridge_noise": 0.002,
+      "length_scale": 0.21,
+      "uncertainty_weight": 0.46,
+      "novelty_weight": 0.50,
+      "acquisition_mode": "ehvi_niche"
+    },
+    "acquisition_expression": "0.45 * tchebycheff - 0.55 * ehvi_proxy - 0.20 * uncertainty_weight * uncertainty - 0.26 * novelty_weight * angle_diversity",
+    "novelty_claim": "ARD Matern-5/2 Kriging with maximin-EHVI preserving disconnected Pareto patches",
+    "validation_plan": {"metric": "hypervolume"},
+    "score": 0.36,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.55,
+      "ruggedness": 0.40,
+      "axis_skew": 0.30,
+      "manifold_degeneracy": 0.25,
+      "discontinuity": 0.80
+    },
+    "state": {
+      "rank_reliability": 0.66,
+      "calibration_error": 0.30,
+      "acquisition_error": 0.30,
+      "stagnation": 0.30,
+      "diversity_deficit": 0.35,
+      "coverage_deficit": 0.60,
+      "hv_improvement": 0.03,
+      "remaining_budget": 400
+    }
+  },
+  {
+    "archetype": "disconnected_front",
+    "track": "evolution",
+    "skill_id": "InventCrossoverOperator",
+    "innovation_id": "prior_fp_disconnected_local_blend",
+    "innovation_type": "operator_synthesis",
+    "parameters": {
+      "crossover_probability": 0.92,
+      "elite_fraction": 0.24,
+      "formula_mix_weight": 0.25
+    },
+    "operator_expression": "blend(parent + 0.45 * rand_diff, pbest + 0.14 * scale * randn, 0.55)",
+    "novelty_claim": "neighborhood-local pbest blend avoiding cross-gap infeasible interpolation",
+    "validation_plan": {"screening_budget": 25},
+    "score": 0.33,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.55,
+      "ruggedness": 0.40,
+      "axis_skew": 0.30,
+      "manifold_degeneracy": 0.25,
+      "discontinuity": 0.80
+    },
+    "state": {
+      "rank_reliability": 0.66,
+      "calibration_error": 0.30,
+      "acquisition_error": 0.30,
+      "stagnation": 0.30,
+      "diversity_deficit": 0.35,
+      "coverage_deficit": 0.60,
+      "hv_improvement": 0.03,
+      "remaining_budget": 400
+    }
+  },
+  {
+    "archetype": "smooth_concave_front",
+    "track": "surrogate",
+    "skill_id": "InventSurrogateHybrid",
+    "innovation_id": "prior_fp_smooth_hybrid_polish",
+    "innovation_type": "surrogate_invention",
+    "parameters": {
+      "surrogate_family": "hybrid_gp_trend",
+      "gp_weight": 0.52,
+      "trend_weight": 0.34,
+      "local_weight": 0.14,
+      "ard_strength": 0.62,
+      "ridge_noise": 0.002,
+      "length_scale": 0.22,
+      "uncertainty_weight": 0.34,
+      "novelty_weight": 0.32,
+      "acquisition_mode": "pbi_lcb"
+    },
+    "acquisition_expression": "0.55 * tchebycheff + 0.45 * pbi - 0.44 * ehvi_proxy - 0.14 * uncertainty_weight * disagreement - 0.16 * novelty_weight * niche_sparsity",
+    "novelty_claim": "high-precision GP+trend ensemble accelerating smooth concave front convergence",
+    "validation_plan": {"metric": "hypervolume"},
+    "score": 0.36,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.88,
+      "ruggedness": 0.18,
+      "axis_skew": 0.15,
+      "manifold_degeneracy": 0.12,
+      "discontinuity": 0.12
+    },
+    "state": {
+      "rank_reliability": 0.78,
+      "calibration_error": 0.18,
+      "acquisition_error": 0.18,
+      "stagnation": 0.22,
+      "diversity_deficit": 0.24,
+      "coverage_deficit": 0.38,
+      "hv_improvement": 0.04,
+      "remaining_budget": 260
+    }
+  },
+  {
+    "archetype": "smooth_concave_front",
+    "track": "evolution",
+    "skill_id": "InventMutationOperator",
+    "innovation_id": "prior_fp_smooth_pbest_de",
+    "innovation_type": "operator_synthesis",
+    "parameters": {
+      "mutation_scale": 0.16,
+      "exploration_weight": 0.28,
+      "formula_mix_weight": 0.25
+    },
+    "operator_expression": "parent + 0.66 * pbest_diff + 0.20 * rand_diff + scale * 0.10 * tanh(randn)",
+    "novelty_claim": "fine local pbest differential operator for smooth high-dimensional funnels",
+    "validation_plan": {"screening_budget": 25},
+    "score": 0.35,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.88,
+      "ruggedness": 0.18,
+      "axis_skew": 0.15,
+      "manifold_degeneracy": 0.12,
+      "discontinuity": 0.12
+    },
+    "state": {
+      "rank_reliability": 0.78,
+      "calibration_error": 0.18,
+      "acquisition_error": 0.18,
+      "stagnation": 0.22,
+      "diversity_deficit": 0.24,
+      "coverage_deficit": 0.38,
+      "hv_improvement": 0.04,
+      "remaining_budget": 260
+    }
+  },
+  {
+    "archetype": "smooth_concave_front",
+    "track": "population",
+    "skill_id": "RestructurePopulation",
+    "innovation_id": "prior_fp_smooth_pbi_niching",
+    "innovation_type": "population_invention",
+    "parameters": {
+      "selection_strategy": "pbi_niching",
+      "reference_bias": 0.42,
+      "niche_penalty": 3.8,
+      "offspring_multiplier": 2.0,
+      "elite_fraction": 0.20
+    },
+    "novelty_claim": "balanced PBI cone niching maintaining uniform spacing across smooth fronts",
+    "validation_plan": {"metric": "hypervolume"},
+    "score": 0.32,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.88,
+      "ruggedness": 0.18,
+      "axis_skew": 0.15,
+      "manifold_degeneracy": 0.12,
+      "discontinuity": 0.12
+    },
+    "state": {
+      "rank_reliability": 0.78,
+      "calibration_error": 0.18,
+      "acquisition_error": 0.18,
+      "stagnation": 0.22,
+      "diversity_deficit": 0.24,
+      "coverage_deficit": 0.38,
+      "hv_improvement": 0.04,
+      "remaining_budget": 260
+    }
+  },
+  {
+    "archetype": "discontinuous_multi_island",
+    "track": "surrogate",
+    "skill_id": "InventSurrogateHybrid",
+    "innovation_id": "prior_fp_discontinuous_local_partition_gp",
+    "innovation_type": "surrogate_invention",
+    "parameters": {
+      "surrogate_family": "local_partition_gp",
+      "ard_strength": 0.60,
+      "ridge_noise": 0.004,
+      "length_scale": 0.22,
+      "uncertainty_weight": 0.58,
+      "novelty_weight": 0.62,
+      "acquisition_mode": "ehvi_niche"
+    },
+    "novelty_claim": "overlapping regional Matern-5/2 GP preventing cross-island distortion on disconnected fronts",
+    "validation_plan": {"metric": "calibration_error_and_hv"},
+    "score": 0.36,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.30,
+      "ruggedness": 0.45,
+      "axis_skew": 0.30,
+      "manifold_degeneracy": 0.12,
+      "discontinuity": 0.78
+    },
+    "state": {
+      "rank_reliability": 0.58,
+      "calibration_error": 0.48,
+      "acquisition_error": 0.46,
+      "stagnation": 0.35,
+      "diversity_deficit": 0.35,
+      "coverage_deficit": 0.62,
+      "hv_improvement": 0.02,
+      "remaining_budget": 380
+    }
+  },
+  {
+    "archetype": "discontinuous_multi_island",
+    "track": "population",
+    "skill_id": "InventPopulationMechanism",
+    "innovation_id": "prior_fp_discontinuous_island_relocation",
+    "innovation_type": "population_invention",
+    "parameters": {
+      "selection_strategy": "active_manifold",
+      "reference_bias": 0.68,
+      "niche_penalty": 3.2,
+      "offspring_multiplier": 2.4,
+      "elite_fraction": 0.25
+    },
+    "novelty_claim": "MST-guided dead-ray relocation and intra-island mating for disconnected Pareto islands",
+    "validation_plan": {"target_metric": "coverage_deficit"},
+    "score": 0.35,
+    "landscape_fingerprint": {
+      "funnel_r2": 0.30,
+      "ruggedness": 0.45,
+      "axis_skew": 0.30,
+      "manifold_degeneracy": 0.12,
+      "discontinuity": 0.78
+    },
+    "state": {
+      "rank_reliability": 0.58,
+      "calibration_error": 0.48,
+      "acquisition_error": 0.46,
+      "stagnation": 0.35,
+      "diversity_deficit": 0.35,
+      "coverage_deficit": 0.62,
+      "hv_improvement": 0.02,
+      "remaining_budget": 380
+    }
+  }
+]

@@ -1,0 +1,160 @@
+# MAESTRO-MO: Autonomous Strategy Evolution via Hierarchical Multi-Agent Orchestration in Expensive Multi-Objective Optimization
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
+[![Framework: PyTorch & EvoX](https://img.shields.io/badge/Framework-PyTorch%20%26%20EvoX-orange.svg)](https://github.com/EMI-Group/evox)
+
+Official code release for **"Autonomous Strategy Evolution via Hierarchical Multi-Agent Orchestration in Expensive Multi-Objective Optimization"**, including the full **MAESTRO-MO** framework, faithful Python/EvoX reproductions of five recent state-of-the-art (SOTA) surrogate-assisted multi-objective evolutionary algorithms (SAEAs), two four-objective autonomous underwater vehicle (AUV) engineering benchmarks, and reproducible experimental scripts.
+
+---
+
+## 1. Overview
+
+**MAESTRO-MO** (*multi-agent evolution of strategies through reliability-aware orchestration for multi-objective optimization*) operates on two coupled timescales under a strict function evaluation (FE) budget. Its design comprises three core components:
+
+1. **Hierarchical Multi-Agent Coordination and Arbitration**: A Master Coordinator attributes search bottlenecks across evolution, population management, and surrogate modeling, dispatching three specialized LLM sub-agents in parallel. Proposed modifications undergo leave-one-out (LOO) model screening and archive-based behavioral previews before trust-weighted application.
+2. **Landscape-Gated Surrogate–Evolution Co-Evolution**: Initial held-out funnel regression, objective-scale ratios, and evolving minimum-spanning-tree front discontinuity statistics gate the search regime and batch size (`q ∈ {5, 25}`), coupling Matérn-5/2 Kriging with automatic relevance determination (ARD) selection and monotone submodular directional expected hypervolume improvement (DirHV-EI) portfolio infill.
+3. **Two-Tier Policy Memory and Selective Rollback**: A two-tier retrieval-augmented generation (RAG) store tracks individual actions and coordinated cross-track bundles alongside quarantined failure patterns, while an episodic residual memory discounts optimistic predictions. Each policy update is verified on the next scheduled evaluations, preserving all observations upon rollback.
+
+---
+
+## 2. Repository Structure
+
+```text
+MAESTRO-MO/
+├── multiagent_saea/
+│   ├── agents/                     # Master Coordinator, 3 specialist sub-agents, prompts, skill library, and two-tier RAG memory
+│   ├── optimization/               # Landscape profiling, directional Matérn-5/2 Kriging/ARD, DirHV-EI infill, and episodic residual memory
+│   ├── runtime/                    # Configuration, typed schemas, and two-timescale EvoX execution workflow
+│   ├── baselines/                  # Faithful Python/EvoX implementations of 5 recent SOTA SAEAs
+│   │   ├── common.py               # Shared Kriging, RBF, SVR, reference vectors, and EvoX-compatible base interface
+│   │   ├── rvmm.py                 # RVMM (Reference vector-assisted adaptive model management)
+│   │   ├── dirhv_ego.py            # DirHV-EGO (Directional hypervolume-based efficient global optimization)
+│   │   ├── em_saea.py              # EM-SAEA (Ensemble model-based SAEA)
+│   │   ├── samoea_tl2m.py          # SAMOEA-TL2M (Two-level model management SAEA)
+│   │   └── llm_saea.py             # LLM-SAEA (LLM-driven surrogate-assisted evolutionary algorithm)
+│   ├── problems/                   # Four-objective engineering benchmarks
+│   │   ├── auv_path3d.py           # AUV-Path3D: 3D trajectory and velocity planning (D=30, M=4)
+│   │   └── auv_hull_mdo.py         # AUV-HullMDO: Myring hull, propulsion, and pressure-shell MDO (D=10, M=4)
+│   ├── experiments/                # Shared LHS protocol, HV/IGD+ metrics, Wilcoxon/Holm testing, reporting, and plotting
+│   ├── examples/                   # Minimal usage example on DTLZ2
+│   └── tests/                      # Unit test suite
+├── scripts/
+│   └── run_hyperparameter_sensitivity.py   # LLM call budget (K_LLM) and update rate (eta) sensitivity study
+├── run_sota_comparison.py          # Main entry point: MAESTRO-MO vs. 5 SOTA baselines on DTLZ1–DTLZ7
+├── run_ablation.py                 # Main entry point: Component ablation suite (w/o-Coordinator, w/o-Innovation, w/o-Memory)
+├── run_auv_engineering.py          # Main entry point: AUV-Path3D and AUV-HullMDO benchmark suite & visualization
+├── .env.example                    # Template for OpenAI-compatible LLM API credentials (key left blank)
+├── requirements.txt                # Python dependencies
+├── LICENSE                         # MIT License
+└── README.md
+```
+
+---
+
+## 3. Baselines and Benchmark Protocols
+
+### Implemented SOTA Competitors
+
+| Algorithm | Implementation | Key Mechanism |
+| :--- | :--- | :--- |
+| **RVMM** | `multiagent_saea/baselines/rvmm.py` | Gaussian Kriging with complementary adaptive and fixed reference vector sets |
+| **DirHV-EGO** | `multiagent_saea/baselines/dirhv_ego.py` | Directional expected hypervolume improvement with Matérn-5/2 Kriging and neighborhood exchange |
+| **EM-SAEA** | `multiagent_saea/baselines/em_saea.py` | Inverse-MSE weighted ensemble (Gaussian/Matérn Kriging, cubic RBF, SVR) |
+| **SAMOEA-TL2M** | `multiagent_saea/baselines/samoea_tl2m.py` | Two-level model management with cubic RBF, shifted density, and uncertainty infill |
+| **LLM-SAEA** | `multiagent_saea/baselines/llm_saea.py` | Paired LLM scoring and selection over surrogate families and infill criteria |
+
+### Evaluation Protocol
+
+- **Synthetic Benchmarks**: `DTLZ1`–`DTLZ7`, `M = 4` objectives, `D ∈ {10, 30, 50}` decision variables, `25` paired random seeds.
+- **Engineering Benchmarks**: `AUV-Path3D` (`D = 30, M = 4`) and `AUV-HullMDO` (`D = 10, M = 4`), `25` paired random seeds.
+- **Budget**: `100` shared Latin hypercube sampling (LHS) initial evaluations + `500` adaptive evaluations = **`600` FEs** per run (`25` returned solutions).
+- **Equal LLM Call Budget**: Both `MAESTRO-MO` and `LLM-SAEA` perform `12` LLM API calls per run.
+- **Statistical Testing**: Two-sided paired Wilcoxon signed-rank tests (`α = 0.05`) with Holm correction; metrics are normalized HV (↑) and IGD⁺ (↓).
+
+---
+
+## 4. Installation and Configuration
+
+### Requirements
+
+Python 3.10+ with PyTorch, SciPy, NumPy, and EvoX is recommended.
+
+```bash
+git clone <repository-url>
+cd MAESTRO-MO
+pip install -r requirements.txt
+```
+
+### LLM API Configuration
+
+Experiments involving `MAESTRO-MO` and `LLM-SAEA` require an OpenAI-compatible LLM endpoint. Copy `.env.example` to `.env` and fill in your credentials locally:
+
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+> **Security Note**: Never commit `.env` or hardcode API keys in source files.
+
+---
+
+## 5. Reproducing Experiments
+
+### Unit Tests
+
+```bash
+python -m unittest discover -s multiagent_saea/tests -v
+```
+
+### Quick Smoke Test (Zero API Cost, Rule Mode)
+
+```bash
+python run_sota_comparison.py --dimensions 10 --problems DTLZ2 --runs 1 --llm-mode rule --output-dir outputs/smoke_check
+```
+
+### Full Experimental Suites
+
+1. **DTLZ1–DTLZ7 Comparison (MAESTRO-MO vs. 5 SOTA Baselines)**
+   ```bash
+   python run_sota_comparison.py
+   ```
+2. **Component Ablation Study**
+   ```bash
+   python run_ablation.py
+   ```
+3. **Hyperparameter and Token-Budget Sensitivity (`K_LLM` and `eta`)**
+   ```bash
+   python scripts/run_hyperparameter_sensitivity.py
+   ```
+4. **AUV Engineering Benchmarks (`AUV-Path3D` & `AUV-HullMDO`) and Figures**
+   ```bash
+   python run_auv_engineering.py
+   ```
+
+All generated CSV logs, Excel summary tables, convergence profiles, and visualizations are written to `outputs/`.
+
+---
+
+## 6. Citation
+
+```bibtex
+@article{maestro_mo_2026,
+  title   = {Autonomous Strategy Evolution via Hierarchical Multi-Agent Orchestration in Expensive Multi-Objective Optimization},
+  author  = {Anonymous Authors},
+  journal = {IEEE Transactions on Emerging Topics in Computational Intelligence},
+  year    = {2026},
+  note    = {Under review}
+}
+```
+
+---
+
+## 7. License
+
+This project is released under the [MIT License](LICENSE). Third-party dependencies (such as EvoX, PyTorch, NumPy, and SciPy) remain subject to their respective licenses and are installed via `requirements.txt`.
