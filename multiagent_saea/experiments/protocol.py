@@ -73,6 +73,8 @@ class VariantSpec:
     # v41 的结构创新模式。legacy_formula 只用于兼容旧代码，正式实验使用 reference_population。
     structure_mode: str = "legacy_formula"
     allow_population_innovation: bool = True
+    enable_rollback: bool = True
+    use_coordinator_agent: bool | None = None
 
 
 _VARIANT_SPECS = {
@@ -152,7 +154,7 @@ _VARIANT_SPECS = {
         structure_mode="dual_synthesis",
         allow_population_innovation=True,
     ),
-    # 完整方法：A1 协调器 + v44 已验证创新点二 + B1 双层情节记忆
+    # 完整方法：A1 协调器 + 创新点二 + B1 双层情节记忆
     "Full": VariantSpec(
         "Full",
         True,
@@ -165,6 +167,63 @@ _VARIANT_SPECS = {
         selection_mode="adaptive_nsga3",
         structure_mode="dual_synthesis",
         allow_population_innovation=True,
+    ),
+    # 无 LLM 对照变体（同动作空间、同门控、同试运行与回滚）
+    "Rule-Based": VariantSpec(
+        "Rule-Based",
+        True,
+        True,
+        "innovate",
+        True,
+        True,
+        True,
+        True,
+        selection_mode="adaptive_nsga3",
+        structure_mode="dual_synthesis",
+        allow_population_innovation=True,
+    ),
+    "Random-Policy": VariantSpec(
+        "Random-Policy",
+        True,
+        True,
+        "innovate",
+        True,
+        True,
+        True,
+        True,
+        selection_mode="adaptive_nsga3",
+        structure_mode="dual_synthesis",
+        allow_population_innovation=True,
+    ),
+    # 独立消融：保留全部 LLM 协调与记忆，但关闭回滚
+    "w/o-Rollback": VariantSpec(
+        "w/o-Rollback",
+        True,
+        True,
+        "innovate",
+        True,
+        True,
+        True,
+        True,
+        selection_mode="adaptive_nsga3",
+        structure_mode="dual_synthesis",
+        allow_population_innovation=True,
+        enable_rollback=False,
+    ),
+    # 干净协调器消融：仅移除 Master Coordinator 调用，保留 3 个 specialist 与自适应批大小 q
+    "w/o-Coordinator-Clean": VariantSpec(
+        "w/o-Coordinator-Clean",
+        True,
+        True,
+        "innovate",
+        True,
+        True,
+        True,
+        True,
+        selection_mode="adaptive_nsga3",
+        structure_mode="dual_synthesis",
+        allow_population_innovation=True,
+        use_coordinator_agent=False,
     ),
 }
 

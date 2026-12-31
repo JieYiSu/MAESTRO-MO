@@ -59,6 +59,7 @@ class AdaptiveEvoXRunner:
         trial_reject_threshold: float = 0.0,
         formula_trial_reject_threshold: float = 0.05,
         policy_update_rate: float = 0.5,
+        enable_rollback: bool = True,
     ) -> None:
         if dispatch_interval < 1:
             raise ValueError("dispatch_interval must be positive")
@@ -85,6 +86,7 @@ class AdaptiveEvoXRunner:
         self.trial_reject_threshold = float(trial_reject_threshold)
         self.formula_trial_reject_threshold = float(formula_trial_reject_threshold)
         self.policy_update_rate = float(policy_update_rate)
+        self.enable_rollback = bool(enable_rollback)
         self.workflow = StdWorkflow(
             algorithm,
             problem,
@@ -468,7 +470,7 @@ class AdaptiveEvoXRunner:
             and bool(action.operator_expression)
             for action in trial.actions
         )
-        rollback = error is not None or self._should_rollback(
+        would_rollback = error is not None or self._should_rollback(
             before,
             after,
             gain,
@@ -477,6 +479,7 @@ class AdaptiveEvoXRunner:
             has_formula,
             scalar_gain,
         )
+        rollback = would_rollback if (self.enable_rollback or error is not None) else False
         track_status = {action.track: "accepted" for action in trial.actions if action.changes_policy}
         track_rewards: dict[str, float] = {}
         track_hv_gains: dict[str, float] = {}
@@ -537,7 +540,11 @@ class AdaptiveEvoXRunner:
             else:
                 partial_preserved_tracks = []
 
-        status = "rolled_back" if rollback else "accepted"
+        status = (
+            "rolled_back"
+            if rollback
+            else ("retained_no_rollback" if would_rollback else "accepted")
+        )
         if rollback:
             if partial_preserved_tracks:
                 pass

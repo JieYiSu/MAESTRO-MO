@@ -212,7 +212,7 @@ def plot_path3d_overview(records: list[dict[str, Any]], out_path: Path) -> None:
     for alg, tr in rep_trajs:
         ax3d.plot(tr["pts"][:, 0], tr["pts"][:, 1], tr["pts"][:, 2], color=ALG_COLORS[alg], lw=1.5, ls=":", alpha=0.9, label=f"{alg} Balanced")
     ax3d.set_title("(a) 3D Trajectory in Current & Seamount Field")
-    ax3d.legend(loc="upper left", fontsize=6.8, framealpha=0.88)
+    ax3d.legend(loc="upper left", fontsize=7.6, framealpha=0.90)
 
     # (b) XY 俯视洋流速度场 + 暗礁投影 + 路径绕行
     ax_xy = fig.add_subplot(gs[0, 1])
@@ -239,7 +239,7 @@ def plot_path3d_overview(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_xy.set_xlabel("X (m)")
     ax_xy.set_ylabel("Y (m)")
     ax_xy.set_title("(b) Top-Down Ocean Current & Obstacle Avoidance")
-    ax_xy.legend(loc="upper left", fontsize=6.6, framealpha=0.9, ncol=2)
+    ax_xy.legend(loc="upper left", fontsize=7.4, framealpha=0.92, ncol=2)
 
     # (c) 沿程深度剖面与对水速度剖面
     ax_z = fig.add_subplot(gs[1, 0])
@@ -262,14 +262,14 @@ def plot_path3d_overview(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_v.tick_params(axis="y", labelcolor="#2E86AB")
     lines1, labels1 = ax_z.get_legend_handles_labels()
     lines2, labels2 = ax_v.get_legend_handles_labels()
-    ax_z.legend(lines1 + lines2, labels1 + labels2, loc="lower left", fontsize=6.8, framealpha=0.88, ncol=2)
+    ax_z.legend(lines1 + lines2, labels1 + labels2, loc="lower left", fontsize=7.5, framealpha=0.90, ncol=2)
     ax_z.set_title("(c) Depth, Seabed Clearance & Speed Profile (MAESTRO-MO)")
 
     # (d) 4 目标归一化平行坐标图
     ax_pc = fig.add_subplot(gs[1, 1])
     _plot_parallel_coordinates(ax_pc, records, "AUV-Path3D", prob.objective_names)
     ax_pc.set_title("(d) Normalized 4-Objective Pareto Front Trade-offs")
-    ax_pc.legend(loc="upper right", fontsize=6.8, framealpha=0.9, ncol=2)
+    ax_pc.legend(loc="upper right", fontsize=7.6, framealpha=0.92, ncol=2)
 
     fig.suptitle("AUV-Path3D (D=30, M=4): Multi-Objective 3D Trajectory & Velocity Optimization", fontsize=12, fontweight="bold", y=0.97)
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -324,7 +324,7 @@ def plot_path3d_animation(records: list[dict[str, Any]], out_path: Path, n_frame
         comp_artists.append((tr, ln_c, dt_c))
     ax3d.legend(loc="upper left", fontsize=7.5, framealpha=0.88)
 
-    hud_text = ax3d.text2D(0.02, 0.02, "", transform=ax3d.transAxes, fontsize=8, bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#CCCCCC", alpha=0.9))
+    hud_text = fig.text(0.02, 0.012, "", fontsize=7.8, bbox=dict(boxstyle="round,pad=0.28", fc="white", ec="#CCCCCC", alpha=0.92))
 
     # 右侧 3 条实时遥测曲线
     s_pts = full_traj["cum_dist"]
@@ -386,14 +386,19 @@ def plot_path3d_animation(records: list[dict[str, Any]], out_path: Path, n_frame
         ln_cl.set_data(s_mid[:km], full_traj["min_clearance"][:km])
 
         prog_pct = 100.0 * f_num / max(1, n_frames - 1)
+        cur_clr = float(full_traj["min_clearance"][km - 1])
+        min_clr = float(np.min(full_traj["min_clearance"][:km]))
         hud_text.set_text(
             f"Progress: {prog_pct:5.1f}%  |  E={full_traj['cum_energy_mj'][k]:.2f}/{full_traj['energy_mj']:.2f} MJ  "
-            f"|  V_g={full_traj['v_ground'][km - 1]:.2f} m/s  |  Clr={full_traj['min_clearance'][km - 1]:.1f} m"
+            f"|  V_g={full_traj['v_ground'][km - 1]:.2f} m/s  |  Cur Clr={cur_clr:.1f} m  |  Min Clr={min_clr:.1f} m"
         )
         return (line_full, dot_full, ln_e, ln_vw, ln_vg, ln_cl, hud_text)
 
     anim = animation.FuncAnimation(fig, _update, frames=n_frames, interval=int(1000 / fps), blit=False)
     anim.save(out_path, writer=animation.PillowWriter(fps=fps))
+    # Export final (100%) frame as crisp JPEG cover image for multimedia preview
+    _update(n_frames - 1)
+    fig.savefig(out_path.with_suffix(".jpg"), dpi=200, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
@@ -418,8 +423,8 @@ def plot_hullmdo_design(records: list[dict[str, Any]], out_path: Path) -> None:
     d_pay = prob.decode_design(fx[i_pay])
     d_comp = prob.decode_design(fx[i_comp])
 
-    fig = plt.figure(figsize=(13.5, 9.8), dpi=300)
-    gs = GridSpec(2, 2, figure=fig, hspace=0.46, wspace=0.24)
+    fig = plt.figure(figsize=(13.5, 10.4), dpi=300)
+    gs = GridSpec(2, 2, figure=fig, hspace=0.58, wspace=0.24)
 
     # (a) 2D Myring 轴对称纵剖面（含耐压壳壁厚、桨盘与 CB/CG 标注）
     ax_p = fig.add_subplot(gs[0, 0])
@@ -448,10 +453,10 @@ def plot_hullmdo_design(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_p.set_ylim(-max_r * 1.45, max_r * 1.45)
     ax_p.set_xlim(-0.15, max(d_drag["L"], d_pay["L"], d_comp["L"]) + 0.35)
     ax_p.set_aspect("equal", adjustable="box")
-    ax_p.set_xlabel("Axial Coordinate x (m)")
+    ax_p.set_xlabel("Axial Coordinate x (m)", labelpad=4)
     ax_p.set_ylabel("Hull Radius r (m)")
     ax_p.set_title("(a) Optimal Myring Hull Profiles, Shell & Trim (MAESTRO-MO)")
-    ax_p.legend(loc="upper center", bbox_to_anchor=(0.5, -0.34), fontsize=6.4, framealpha=0.92, ncol=2)
+    ax_p.legend(loc="upper center", bbox_to_anchor=(0.5, -0.52), fontsize=7.0, framealpha=0.92, ncol=2)
 
     # (b) 3D 旋转体 Myring 壳体曲面（均衡折中构型）
     ax_3d = fig.add_subplot(gs[0, 1], projection="3d")
@@ -635,7 +640,8 @@ def plot_metrics_boxplot(df: pd.DataFrame, out_path: Path) -> None:
             ax.set_xticks(range(1, len(algs) + 1))
             ax.set_xticklabels([a if a != "Full" else "MAESTRO-MO" for a in algs], rotation=18, ha="right")
             ax.set_ylabel(ylabel)
-            ax.set_title(f"{prob_name} — {metric.upper()}")
+            metric_title = "HV" if metric == "hv" else "IGD⁺"
+            ax.set_title(f"{prob_name} — {metric_title}")
             ax.grid(axis="y", linestyle="--", alpha=0.35)
 
     fig.tight_layout()

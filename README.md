@@ -1,10 +1,10 @@
-# MAESTRO-MO: Autonomous Strategy Evolution via Hierarchical Multi-Agent Orchestration in Expensive Multi-Objective Optimization
+# MAESTRO-MO: LLM-Guided Hierarchical Policy Orchestration for Expensive Multi-Objective Optimization
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Framework: PyTorch & EvoX](https://img.shields.io/badge/Framework-PyTorch%20%26%20EvoX-orange.svg)](https://github.com/EMI-Group/evox)
 
-Official code release for **"Autonomous Strategy Evolution via Hierarchical Multi-Agent Orchestration in Expensive Multi-Objective Optimization"**, including the full **MAESTRO-MO** framework, faithful Python/EvoX reproductions of five recent state-of-the-art (SOTA) surrogate-assisted multi-objective evolutionary algorithms (SAEAs), two four-objective autonomous underwater vehicle (AUV) engineering benchmarks, and reproducible experimental scripts.
+Official code release for **"LLM-Guided Hierarchical Policy Orchestration for Expensive Multi-Objective Optimization"**, including the full **MAESTRO-MO** framework, faithful Python/EvoX reproductions of five recent state-of-the-art (SOTA) surrogate-assisted multi-objective evolutionary algorithms (SAEAs), two analytical four-objective autonomous underwater vehicle (AUV) engineering testbeds, WFG cross-benchmark wrappers, zero-LLM control baselines, and reproducible experimental scripts.
 
 ---
 
@@ -33,14 +33,20 @@ MAESTRO-MO/
 │   │   ├── em_saea.py              # EM-SAEA (Ensemble model-based SAEA)
 │   │   ├── samoea_tl2m.py          # SAMOEA-TL2M (Two-level model management SAEA)
 │   │   └── llm_saea.py             # LLM-SAEA (LLM-driven surrogate-assisted evolutionary algorithm)
-│   ├── problems/                   # Four-objective engineering benchmarks
-│   │   ├── auv_path3d.py           # AUV-Path3D: 3D trajectory and velocity planning (D=30, M=4)
-│   │   └── auv_hull_mdo.py         # AUV-HullMDO: Myring hull, propulsion, and pressure-shell MDO (D=10, M=4)
+│   ├── problems/                   # Four-objective engineering testbeds & WFG wrappers
+│   │   ├── auv_path3d.py           # AUV-Path3D: analytical 3D trajectory & velocity planning (D=30, M=4)
+│   │   ├── auv_hull_mdo.py         # AUV-HullMDO: analytical Myring hull, propulsion, & shell MDO (D=10, M=4)
+│   │   └── wfg_wrapper.py          # EvoX-compatible WFG1/4/6/7/9 wrappers with exact analytical Pareto fronts
 │   ├── experiments/                # Shared LHS protocol, HV/IGD+ metrics, Wilcoxon/Holm testing, reporting, and plotting
 │   ├── examples/                   # Minimal usage example on DTLZ2
 │   └── tests/                      # Unit test suite
 ├── scripts/
-│   └── run_hyperparameter_sensitivity.py   # LLM call budget (K_LLM) and update rate (eta) sensitivity study
+│   ├── run_hyperparameter_sensitivity.py   # LLM call budget (K_LLM) and update rate (eta) sensitivity study
+│   ├── run_threshold_sensitivity.py        # Zero-API diagnostic (tau) and trial (G_min) threshold sweep
+│   ├── run_wfg_generalization.py           # Cross-benchmark WFG1/4/6/7/9 generalization suite
+│   ├── run_revision_controls.py            # Zero-LLM controls (Rule-Based & Random-Policy) on DTLZ/AUV
+│   ├── run_revision_llm_ablations.py       # Clean isolated LLM ablations (w/o-Rollback, w/o-Coordinator-Clean)
+│   └── recompute_revision_audits.py        # Symmetric full-archive, feasibility, effect-size & telemetry audits
 ├── run_sota_comparison.py          # Main entry point: MAESTRO-MO vs. 5 SOTA baselines on DTLZ1–DTLZ7
 ├── run_ablation.py                 # Main entry point: Component ablation suite (w/o-Coordinator, w/o-Innovation, w/o-Memory)
 ├── run_auv_engineering.py          # Main entry point: AUV-Path3D and AUV-HullMDO benchmark suite & visualization
@@ -66,11 +72,11 @@ MAESTRO-MO/
 
 ### Evaluation Protocol
 
-- **Synthetic Benchmarks**: `DTLZ1`–`DTLZ7`, `M = 4` objectives, `D ∈ {10, 30, 50}` decision variables, `25` paired random seeds.
-- **Engineering Benchmarks**: `AUV-Path3D` (`D = 30, M = 4`) and `AUV-HullMDO` (`D = 10, M = 4`), `25` paired random seeds.
-- **Budget**: `100` shared Latin hypercube sampling (LHS) initial evaluations + `500` adaptive evaluations = **`600` FEs** per run (`25` returned solutions).
-- **Equal LLM Call Budget**: Both `MAESTRO-MO` and `LLM-SAEA` perform `12` LLM API calls per run.
-- **Statistical Testing**: Two-sided paired Wilcoxon signed-rank tests (`α = 0.05`) with Holm correction; metrics are normalized HV (↑) and IGD⁺ (↓).
+- **Synthetic Benchmarks**: `DTLZ1`–`DTLZ7` (`M = 4`, `D ∈ {10, 30, 50}`, `25` paired seeds) and out-of-family `WFG1, WFG4, WFG6, WFG7, WFG9` (`M = 4`, `D = 30`, `10` paired seeds, exact analytical fronts).
+- **Analytical Engineering Testbeds**: `AUV-Path3D` (`D = 30, M = 4`) and `AUV-HullMDO` (`D = 10, M = 4`), `25` paired random seeds, with feasibility screening and feasible-only HV/IGD⁺ reporting.
+- **Budget & Symmetric Selection**: `100` shared Latin hypercube sampling (LHS) initial evaluations + `500` adaptive evaluations = **`600` FEs** per run; all methods return `25` solutions selected from their full `600`-FE archive via nondominated rank and farthest-point spacing.
+- **Controls & Equal Call Budget**: Both `MAESTRO-MO` and `LLM-SAEA` perform `12` LLM API calls per run under benchmark-agnostic prompts (`skill.md`); zero-LLM controls (`Rule-Based` and `Random-Policy`) share the exact same action space, diagnostics, previews, and rollback rules.
+- **Statistical Testing**: Two-sided paired Wilcoxon signed-rank tests (`α = 0.05`) with Holm–Bonferroni correction; metrics are IGD⁺ (↓, primary) and normalized HV (↑, secondary).
 
 ---
 
@@ -137,7 +143,14 @@ python run_sota_comparison.py --dimensions 10 --problems DTLZ2 --runs 1 --llm-mo
    python run_auv_engineering.py
    ```
 
-All generated CSV logs, Excel summary tables, convergence profiles, and visualizations are written to `outputs/`.
+5. **Zero-LLM Controls, Clean Ablations, WFG Generalization, and Audits**
+   ```bash
+   python scripts/run_revision_controls.py --workers 2 --runs 25
+   python scripts/run_wfg_generalization.py --problems WFG1,WFG4,WFG6,WFG7,WFG9 --n-var 30 --n-objs 4 --runs 10 --workers 2 --llm-mode llm
+   python scripts/run_revision_llm_ablations.py --variants w/o-Rollback,w/o-Coordinator-Clean --dimensions 30,50 --problems DTLZ1,DTLZ4,DTLZ7 --runs 10 --workers 2 --backend-mode llm
+   python scripts/run_threshold_sensitivity.py --mode rule --runs 10 --workers 2
+   python scripts/recompute_revision_audits.py
+   ```
 
 ---
 
@@ -145,7 +158,7 @@ All generated CSV logs, Excel summary tables, convergence profiles, and visualiz
 
 ```bibtex
 @article{maestro_mo_2026,
-  title   = {Autonomous Strategy Evolution via Hierarchical Multi-Agent Orchestration in Expensive Multi-Objective Optimization},
+  title   = {LLM-Guided Hierarchical Policy Orchestration for Expensive Multi-Objective Optimization},
   author  = {Anonymous Authors},
   journal = {IEEE Transactions on Emerging Topics in Computational Intelligence},
   year    = {2026},

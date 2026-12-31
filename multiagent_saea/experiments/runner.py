@@ -24,6 +24,7 @@ from ..agents.backend import (
     LLMAuthenticationError,
     LLMRequestError,
     OpenAICompatibleBackend,
+    RandomPolicyBackend,
     RuleBasedBackend,
 )
 from ..agents.controller import ReliabilityDispatcher, UnifiedAgentController
@@ -110,6 +111,8 @@ def _build_backend(
 ) -> AgentBackend:
     if mode == "rule":
         return RuleBasedBackend()
+    if mode == "random":
+        return RandomPolicyBackend()
     if mode == "llm":
         return OpenAICompatibleBackend.from_env(
             max_retries=max_retries,
@@ -120,17 +123,24 @@ def _build_backend(
             max_format_attempts=max_format_attempts,
             cache_size=cache_size,
         )
-    raise ValueError("backend_mode must be 'rule' or 'llm'")
+    raise ValueError("backend_mode must be 'rule', 'random', or 'llm'")
 
 
-def _usage_snapshot(backend: AgentBackend) -> dict[str, int]:
+def _usage_snapshot(backend: AgentBackend) -> dict[str, int | float]:
     snapshot = getattr(backend, "usage_snapshot", None)
     if snapshot is None:
-        result = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "failures": 0}
+        result: dict[str, int | float] = {
+            "calls": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "failures": 0,
+        }
     else:
         result = {key: int(value) for key, value in snapshot().items()}
     cache_counter = getattr(backend, "cache_hit_count", None)
     result["cache_hits"] = int(cache_counter()) if cache_counter is not None else 0
+    api_timer = getattr(backend, "api_time_sec", None)
+    result["api_time_sec"] = float(api_timer()) if callable(api_timer) else 0.0
     return result
 
 
@@ -254,6 +264,8 @@ def run_one(
     _set_seed(seed)
     spec = variant_spec(variant)
     active_backend = backend or _configured_backend(config)
+    if hasattr(active_backend, "set_seed"):
+        active_backend.set_seed(seed)
     usage_before = _usage_snapshot(active_backend)
     device = torch.device(config.device if config.device == "cpu" or torch.cuda.is_available() else "cpu")
     torch.set_default_device(device)
@@ -289,6 +301,11 @@ def run_one(
     )
 
     if spec.use_agents:
+        use_coord = (
+            spec.use_coordinator_agent
+            if spec.use_coordinator_agent is not None
+            else config.use_coordinator_agent
+        )
         controller = _controller_for_variant(
             variant,
             active_backend,
@@ -297,7 +314,7 @@ def run_one(
             arbiter_period=config.llm_arbiter_period,
             budget_equalization=config.budget_equalization,
             specialist_tracks=config.specialist_tracks,
-            use_coordinator_agent=config.use_coordinator_agent,
+            use_coordinator_agent=use_coord,
         )
         runner = AdaptiveEvoXRunner(
             algorithm=algorithm,
@@ -309,6 +326,7 @@ def run_one(
             trial_reject_threshold=config.policy_trial_reject_threshold,
             formula_trial_reject_threshold=config.formula_trial_reject_threshold,
             policy_update_rate=config.policy_update_rate,
+            enable_rollback=spec.enable_rollback,
         )
         logs = runner.run(plan.iterations)
         dispatches = len(logs)
@@ -503,11 +521,15 @@ def run_one(
     usage_after = _usage_snapshot(active_backend)
     result.update(
         {
-            "llm_calls": usage_after["calls"] - usage_before["calls"],
-            "llm_prompt_tokens": usage_after["prompt_tokens"] - usage_before["prompt_tokens"],
-            "llm_completion_tokens": usage_after["completion_tokens"] - usage_before["completion_tokens"],
-            "llm_failures": usage_after["failures"] - usage_before["failures"],
-            "llm_cache_hits": usage_after["cache_hits"] - usage_before["cache_hits"],
+            "llm_calls": int(usage_after["calls"]) - int(usage_before["calls"]),
+            "llm_prompt_tokens": int(usage_after["prompt_tokens"]) - int(usage_before["prompt_tokens"]),
+            "llm_completion_tokens": int(usage_after["completion_tokens"]) - int(usage_before["completion_tokens"]),
+            "llm_failures": int(usage_after["failures"]) - int(usage_before["failures"]),
+            "llm_cache_hits": int(usage_after["cache_hits"]) - int(usage_before["cache_hits"]),
+            "llm_api_time_sec": round(
+                max(0.0, float(usage_after.get("api_time_sec", 0.0)) - float(usage_before.get("api_time_sec", 0.0))),
+                6,
+            ),
         }
     )
     _audit_budget(result, config)

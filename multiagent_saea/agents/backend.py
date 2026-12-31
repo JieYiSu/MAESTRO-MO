@@ -144,6 +144,10 @@ class RuleBasedBackend:
         }
 
     @staticmethod
+    def api_time_sec() -> float:
+        return 0.0
+
+    @staticmethod
     def _best_memory_case(request: AgentRequest) -> dict[str, Any] | None:
         valid = [
             case
@@ -427,6 +431,135 @@ class RuleBasedBackend:
         return [self.generate(item) for item in requests]
 
 
+class RandomPolicyBackend:
+    """Zero-LLM randomized policy controller over the exact same action space."""
+
+    def __init__(self, seed: int = 0) -> None:
+        import random as _random
+
+        self._rng = _random.Random(int(seed))
+
+    def set_seed(self, seed: int) -> None:
+        import random as _random
+
+        self._rng = _random.Random(int(seed))
+
+    @staticmethod
+    def usage_snapshot() -> dict[str, int]:
+        return {
+            "calls": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "failures": 0,
+        }
+
+    @staticmethod
+    def api_time_sec() -> float:
+        return 0.0
+
+    def generate(self, request: AgentRequest) -> AgentAction:
+        rng = self._rng
+        if request.role == "arbiter":
+            return AgentAction(
+                track="evolution",
+                skill_id="SchedulePairedTrial",
+                parameters={"exploration_weight": round(rng.uniform(0.15, 0.85), 3)},
+                expected_effect="random arbiter control",
+            ).validated()
+
+        if request.role == "coordinator":
+            mode = rng.choice(
+                ("surrogate_first", "manifold_expansion", "convergence_escape", "balanced_synergy")
+            )
+            tracks = ["surrogate", "population", "evolution"]
+            rng.shuffle(tracks)
+            weights = {t: round(rng.uniform(0.20, 1.00), 3) for t in tracks}
+            q_raw = [rng.uniform(0.05, 0.80), rng.uniform(0.05, 0.50), rng.uniform(0.03, 0.35)]
+            q_sum = sum(q_raw)
+            quotas = [round(v / q_sum, 3) for v in q_raw]
+            return AgentAction(
+                track="evolution",
+                skill_id="CoordinateSubAgents",
+                parameters={},
+                expected_effect="random coordination plan",
+                innovation_type="coordination_plan",
+                validation_plan={
+                    "coupling_mode": mode,
+                    "priority_tracks": tracks,
+                    "track_weights": weights,
+                    "portfolio_quotas": quotas,
+                    "directives": {
+                        "surrogate": rng.choice(("high_error_trend_gp", "fine_ard_kriging", "local_partition")),
+                        "population": rng.choice(("manifold_expansion", "balanced_coverage")),
+                        "evolution": rng.choice(("escape_stagnation", "local_refinement")),
+                    },
+                },
+            ).validated()
+
+        skills = list(request.available_skills) or ["SynthesizeMutation"]
+        skill_id = rng.choice(skills)
+        if request.track == "evolution":
+            params = {
+                "mutation_scale": round(rng.uniform(0.25, 1.25), 3),
+                "mutation_probability": round(rng.uniform(0.02, 0.35), 3),
+                "crossover_probability": round(rng.uniform(0.65, 0.98), 3),
+                "exploration_weight": round(rng.uniform(0.15, 0.90), 3),
+            }
+            return AgentAction(
+                track="evolution",
+                skill_id=skill_id,
+                parameters=params,
+                expected_effect="random evolution parameters",
+                innovation_type="parameter_tuning",
+                validation_plan={"metric": "hv_and_igd"},
+            ).validated()
+        if request.track == "population":
+            params = {
+                "selection_strategy": rng.choice(("active_manifold", "pbi_niching", "asf_nsga3")),
+                "reference_bias": round(rng.uniform(0.10, 0.90), 3),
+                "niche_penalty": round(rng.uniform(0.80, 9.00), 3),
+                "offspring_multiplier": round(rng.uniform(1.50, 7.00), 3),
+                "elite_fraction": round(rng.uniform(0.10, 0.55), 3),
+            }
+            return AgentAction(
+                track="population",
+                skill_id=skill_id,
+                parameters=params,
+                expected_effect="random population configuration",
+                innovation_type="population_invention",
+                validation_plan={"metric": "coverage_and_hv"},
+            ).validated()
+        w_gp = rng.uniform(0.15, 0.85)
+        w_tr = rng.uniform(0.05, 0.65)
+        w_loc = rng.uniform(0.05, 0.65)
+        w_sum = w_gp + w_tr + w_loc
+        params = {
+            "surrogate_family": rng.choice(
+                ("hybrid_gp_trend", "local_partition_gp", "matern52_gp", "rbf_trend", "ard_local_kernel", "local_nw")
+            ),
+            "gp_weight": round(w_gp / w_sum, 3),
+            "trend_weight": round(w_tr / w_sum, 3),
+            "local_weight": round(w_loc / w_sum, 3),
+            "ard_strength": round(rng.uniform(0.05, 1.00), 3),
+            "ridge_noise": round(10 ** rng.uniform(-4.5, -1.0), 6),
+            "length_scale": round(rng.uniform(0.10, 1.80), 3),
+            "uncertainty_weight": round(rng.uniform(0.05, 0.90), 3),
+            "novelty_weight": round(rng.uniform(0.05, 0.90), 3),
+            "acquisition_mode": rng.choice(("pbi_lcb", "ehvi_niche", "balanced", "lcb", "novelty", "exploit")),
+        }
+        return AgentAction(
+            track="surrogate",
+            skill_id=skill_id,
+            parameters=params,
+            expected_effect="random surrogate configuration",
+            innovation_type="surrogate_invention",
+            validation_plan={"metric": "rank_reliability_and_hv"},
+        ).validated()
+
+    def generate_batch(self, requests: list[AgentRequest]) -> list[AgentAction]:
+        return [self.generate(item) for item in requests]
+
+
 class OpenAICompatibleBackend:
     """支持并行子 Agent 请求与线程安全计费审计的统一 HTTP LLM 后端。"""
 
@@ -489,6 +622,7 @@ class OpenAICompatibleBackend:
         self._completion_tokens = 0
         self._failures = 0
         self._cache_hits = 0
+        self._api_time_sec = 0.0
         self._action_cache: dict[str, AgentAction] = {}
         self._last_request_time = 0.0
         self._batch_stagger_mode = False
@@ -504,6 +638,10 @@ class OpenAICompatibleBackend:
                 "failures": self._failures,
             }
 
+    def api_time_sec(self) -> float:
+        with self._lock:
+            return round(self._api_time_sec, 6)
+
     def cache_hit_count(self) -> int:
         with self._lock:
             return self._cache_hits
@@ -515,6 +653,7 @@ class OpenAICompatibleBackend:
             self._completion_tokens = 0
             self._failures = 0
             self._cache_hits = 0
+            self._api_time_sec = 0.0
 
     @classmethod
     def from_env(
@@ -1137,10 +1276,16 @@ class OpenAICompatibleBackend:
     def _request_payload(self, http_request: urllib_request.Request) -> dict[str, Any]:
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
+            t0 = time.monotonic()
             try:
                 with self._open_with_redirects(http_request) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                    data = json.loads(response.read().decode("utf-8"))
+                with self._lock:
+                    self._api_time_sec += time.monotonic() - t0
+                return data
             except LLMRequestError as exc:
+                with self._lock:
+                    self._api_time_sec += time.monotonic() - t0
                 last_error = exc
                 if not exc.retryable:
                     break
@@ -1152,6 +1297,8 @@ class OpenAICompatibleBackend:
                 http.client.HTTPException,
                 ConnectionError,
             ) as exc:
+                with self._lock:
+                    self._api_time_sec += time.monotonic() - t0
                 last_error = exc
 
             if attempt < self.max_retries:
