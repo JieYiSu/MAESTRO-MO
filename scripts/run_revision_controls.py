@@ -35,7 +35,8 @@ from multiagent_saea.agents.controller import ReliabilityDispatcher, UnifiedAgen
 from multiagent_saea.agents.rag import StateAwareRAG
 from multiagent_saea.baselines import create_sota_algorithm
 from multiagent_saea.experiments.engineering_benchmark import _RecordingProblem, _select_result_indices
-from multiagent_saea.experiments.metrics import _igd_plus, _metrics, _normalized_hv
+from multiagent_saea.experiments.sota_comparison import _DTLZRecordingProblem
+from multiagent_saea.experiments.metrics import _benchmark_reference, _igd_plus, _metrics, _normalized_hv, _select_result_set
 from multiagent_saea.experiments.protocol import AblationConfig, DTLZ_PROBLEMS
 from multiagent_saea.experiments.runner import run_one
 from multiagent_saea.optimization.nsga2 import BudgetedNSGA3
@@ -250,12 +251,223 @@ def _run_wfg_smoke() -> None:
     pd.DataFrame(rows).to_csv(OUT_DIR / "wfg_smoke_test.csv", index=False)
 
 
+def _rank_biserial(diff_adv: np.ndarray) -> float:
+    nz = diff_adv[np.abs(diff_adv) > 1e-15]
+    if nz.size == 0:
+        return 0.0
+    ranks = np.argsort(np.argsort(np.abs(nz))) + 1.0
+    w_pos = float(np.sum(ranks[nz > 0]))
+    w_neg = float(np.sum(ranks[nz < 0]))
+    tot = w_pos + w_neg
+    return (w_pos - w_neg) / tot if tot > 0 else 0.0
+
+
+def _run_dtlz_job_full_archive(args: tuple[int, str, str, int]) -> dict:
+    """Run Rule-Based or Random-Policy with _RecordingProblem to record exact 600-FE full-archive metrics."""
+    torch.set_num_threads(1)
+    torch.set_default_device("cpu")
+    n_var, prob_name, variant, seed = args
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    inner_problem = DTLZ_PROBLEMS[prob_name](d=n_var, m=4)
+    rec_problem = _DTLZRecordingProblem(inner_problem)
+    backend = RuleBasedBackend() if variant == "Rule-Based" else RandomPolicyBackend(seed=seed)
+
+    algorithm = BudgetedNSGA3(
+        pop_size=50,
+        n_objs=4,
+        lb=torch.zeros(n_var),
+        ub=torch.ones(n_var),
+        offspring_pool_size=100,
+        exact_batch_size=25,
+        initial_evaluation_size=100,
+        max_true_evaluations=600,
+        use_surrogate=True,
+        selection_mode="adaptive_nsga3",
+        allow_formula_innovation=True,
+        use_coordinated_portfolio=True,
+        use_episodic_memory=True,
+        adaptive_batch_size=True,
+        initial_sampling="lhs",
+        initial_seed=seed,
+    )
+    controller = UnifiedAgentController(
+        backend=backend,
+        rag=StateAwareRAG(include_priors=True, enable_online=True),
+        dispatcher=ReliabilityDispatcher(
+            search_threshold=0.55,
+            surrogate_threshold=0.55,
+            population_threshold=0.50,
+            include_population_track=True,
+        ),
+        innovation_mode="innovate",
+        refresh_period=4,
+        arbiter_period=1,
+        adaptive_coordination=True,
+        budget_equalization=True,
+        specialist_tracks=SPECIALIST_TRACKS,
+        use_coordinator_agent=True,
+        structure_mode="dual_synthesis",
+        allow_population_innovation=True,
+    )
+    runner = AdaptiveEvoXRunner(
+        algorithm=algorithm,
+        problem=rec_problem,
+        controller=controller,
+        dispatch_interval=50,
+        device="cpu",
+        trial_evaluations=25,
+        trial_reject_threshold=0.0,
+        formula_trial_reject_threshold=0.0,
+        policy_update_rate=0.65,
+    )
+    t0 = time.perf_counter()
+    runner.run(20)
+    elapsed = time.perf_counter() - t0
+
+    ret = _metrics(inner_problem, algorithm, 25)
+    x_t, y_t = rec_problem.stacked_history()
+    x_t = x_t[:600]
+    y_t = y_t[:600]
+    res_y = _select_result_set(x_t, y_t, 25)
+    pf = inner_problem.pf().detach().cpu().to(dtype=y_t.dtype)
+    ref = _benchmark_reference(type(inner_problem), int(inner_problem.d), int(inner_problem.m))
+    hv_arch = float(_normalized_hv(res_y.numpy(), ref))
+    igd_arch = float(_igd_plus(res_y, pf))
+    return {
+        "n_var": int(n_var),
+        "problem": prob_name,
+        "variant": variant,
+        "seed": int(seed),
+        "hv_returned": float(ret["hv"]),
+        "igd_returned": float(ret["igd_plus"]),
+        "hv_archive": hv_arch,
+        "igd_archive": igd_arch,
+        "runtime_sec": round(elapsed, 4),
+        "accepted_trials": int(runner.accepted_trial_count),
+        "rollback_trials": int(runner.rollback_count),
+        "partial_rollbacks": int(runner.partial_rollback_count),
+        "loo_model_rejections": int(algorithm.loo_model_rejections),
+        "formula_effective_activations": int(algorithm.formula_effective_activations),
+        "true_evaluations": int(x_t.shape[0]),
+    }
+
+
+def _run_full_archive_controls(workers: int, runs: int) -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    ckpt = OUT_DIR / "dtlz_controls_full_archive_ckpt.jsonl"
+    done = {}
+    if ckpt.exists():
+        for line in ckpt.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                done[(r["n_var"], r["problem"], r["variant"], r["seed"])] = r
+    jobs = [
+        (d, p, v, s)
+        for v in ("Rule-Based", "Random-Policy")
+        for d in (10, 30, 50)
+        for p in tuple(DTLZ_PROBLEMS)
+        for s in range(runs)
+        if (d, p, v, s) not in done
+    ]
+    print(f"Full-archive DTLZ control jobs: {len(jobs)} (cached: {len(done)})", flush=True)
+    t0 = time.perf_counter()
+    if jobs:
+        with open(ckpt, "a", encoding="utf-8") as fh, ProcessPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_run_dtlz_job_full_archive, j) for j in jobs]
+            for i, fut in enumerate(as_completed(futs), 1):
+                r = fut.result()
+                done[(r["n_var"], r["problem"], r["variant"], r["seed"])] = r
+                fh.write(json.dumps(r) + "\n")
+                if i % 25 == 0 or i == len(jobs):
+                    fh.flush()
+                    print(f"  Full-archive progress: {i}/{len(jobs)} ({time.perf_counter()-t0:.1f}s)", flush=True)
+
+    df_ctrl = pd.DataFrame(done.values())
+    df_ctrl.to_csv(OUT_DIR / "dtlz_controls_full_archive_raw.csv", index=False)
+
+    sota_df = pd.read_csv(SOTA_FULL_CSV)
+    full_df = sota_df[sota_df["variant"] == "Full"].copy()
+    print("\n=== SYMMETRIC FULL-ARCHIVE DTLZ: MAESTRO-MO (Full LLM) vs ZERO-LLM CONTROLS ===")
+    comp_rows = []
+    for ctrl_name in ("Rule-Based", "Random-Policy"):
+        csub = df_ctrl[df_ctrl["variant"] == ctrl_name]
+        for metric, col, hib in (("igd_plus", "igd_archive", False), ("hv", "hv_archive", True)):
+            mrows = []
+            for (d, p), grp in csub.groupby(["n_var", "problem"], sort=True):
+                gc = grp.sort_values("seed")
+                gf = full_df[(full_df["n_var"] == d) & (full_df["problem"] == p)].sort_values("seed")
+                diff = (gf[col].to_numpy() - gc[col].to_numpy()) if hib else (gc[col].to_numpy() - gf[col].to_numpy())
+                nz = diff[np.abs(diff) > 1e-15]
+                pval = float(wilcoxon(nz).pvalue) if nz.size else 1.0
+                med = float(np.median(diff))
+                mrows.append({
+                    "control": ctrl_name, "metric": metric, "n_var": int(d), "problem": p,
+                    "ctrl_mean": float(gc[col].mean()), "ctrl_std": float(gc[col].std(ddof=1)),
+                    "full_mean": float(gf[col].mean()), "full_std": float(gf[col].std(ddof=1)),
+                    "median_full_adv": med, "rank_biserial": _rank_biserial(diff), "p_raw": pval,
+                })
+            mdf = pd.DataFrame(mrows)
+            mdf["p_holm"] = _holm(mdf["p_raw"].to_numpy())
+            # Unified perspective: '+' means control better than Full, '-' means control worse than Full, '=' tie
+            mdf["sign_raw"] = ["=" if (p >= 0.05 or abs(m) <= 1e-15) else ("-" if m > 0 else "+") for p, m in zip(mdf["p_raw"], mdf["median_full_adv"])]
+            mdf["sign_holm"] = ["=" if (p >= 0.05 or abs(m) <= 1e-15) else ("-" if m > 0 else "+") for p, m in zip(mdf["p_holm"], mdf["median_full_adv"])]
+            comp_rows.append(mdf)
+            vc_r = mdf["sign_raw"].value_counts()
+            vc_h = mdf["sign_holm"].value_counts()
+            print(
+                f"  {ctrl_name:13s} vs Full | {metric:8s} | Unadj (+/=/-): {vc_r.get('+',0)}/{vc_r.get('=',0)}/{vc_r.get('-',0)} "
+                f"| Holm (+/=/-): {vc_h.get('+',0)}/{vc_h.get('=',0)}/{vc_h.get('-',0)}"
+            )
+    pd.concat(comp_rows, ignore_index=True).to_csv(OUT_DIR / "dtlz_controls_vs_full_archive.csv", index=False)
+
+    # Also evaluate non-LLM Rule-Based (LG-CoEvo) vs all 5 SOTA baselines on symmetric 600-FE full archive (105 comparisons)
+    print("\n=== SYMMETRIC FULL-ARCHIVE DTLZ: Rule-Based (LG-CoEvo) vs 5 SOTA BASELINES (105 tests) ===")
+    rb = df_ctrl[df_ctrl["variant"] == "Rule-Based"].copy()
+    sota_rows = []
+    for metric, col, hib in (("igd_plus", "igd_archive", False), ("hv", "hv_archive", True)):
+        mrows = []
+        for (d, p), grp in rb.groupby(["n_var", "problem"], sort=True):
+            gr = grp.sort_values("seed")
+            for comp in ("RVMM", "DirHV-EGO", "EM-SAEA", "SAMOEA-TL2M", "LLM-SAEA"):
+                gc = sota_df[(sota_df["variant"] == comp) & (sota_df["n_var"] == d) & (sota_df["problem"] == p)].sort_values("seed")
+                # diff_adv > 0 means Rule-Based (LG-CoEvo) is better than comparator
+                diff = (gr[col].to_numpy() - gc[col].to_numpy()) if hib else (gc[col].to_numpy() - gr[col].to_numpy())
+                nz = diff[np.abs(diff) > 1e-15]
+                pval = float(wilcoxon(nz).pvalue) if nz.size else 1.0
+                med = float(np.median(diff))
+                mrows.append({
+                    "metric": metric, "n_var": int(d), "problem": p, "comparator": comp,
+                    "rule_mean": float(gr[col].mean()), "rule_std": float(gr[col].std(ddof=1)),
+                    "comp_mean": float(gc[col].mean()), "comp_std": float(gc[col].std(ddof=1)),
+                    "median_rule_adv": med, "rank_biserial": _rank_biserial(diff), "p_raw": pval,
+                })
+        mdf = pd.DataFrame(mrows)
+        mdf["p_holm"] = _holm(mdf["p_raw"].to_numpy())
+        # Unified perspective of Rule-Based vs comparator: '+' = Rule-Based wins, '=' = tie, '-' = Rule-Based loses
+        mdf["rule_sign_raw"] = ["=" if (p >= 0.05 or abs(m) <= 1e-15) else ("+" if m > 0 else "-") for p, m in zip(mdf["p_raw"], mdf["median_rule_adv"])]
+        mdf["rule_sign_holm"] = ["=" if (p >= 0.05 or abs(m) <= 1e-15) else ("+" if m > 0 else "-") for p, m in zip(mdf["p_holm"], mdf["median_rule_adv"])]
+        sota_rows.append(mdf)
+        vr = mdf["rule_sign_raw"].value_counts()
+        vh = mdf["rule_sign_holm"].value_counts()
+        print(
+            f"  LG-CoEvo (Rule-Based) {metric:8s} | Unadj W/T/L={vr.get('+',0)}/{vr.get('=',0)}/{vr.get('-',0)} "
+            f"| Holm W/T/L={vh.get('+',0)}/{vh.get('=',0)}/{vh.get('-',0)}"
+        )
+    pd.concat(sota_rows, ignore_index=True).to_csv(OUT_DIR / "dtlz_rule_vs_sota_full_archive.csv", index=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--runs", type=int, default=25)
     parser.add_argument("--skip-wfg-smoke", action="store_true")
+    parser.add_argument("--full-archive-only", action="store_true")
     args = parser.parse_args()
+
+    if args.full_archive_only:
+        _run_full_archive_controls(args.workers, args.runs)
+        return
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dtlz_ckpt = OUT_DIR / "dtlz_controls_checkpoint.jsonl"

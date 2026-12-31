@@ -58,7 +58,7 @@ def _run_job(args: tuple[str, str, int, int, int, str]) -> dict:
         backend = (
             OpenAICompatibleBackend.from_env(
                 max_retries=4, retry_backoff=2.0, min_request_interval=0.35,
-                failure_mode="raise", max_tokens=1280, max_format_attempts=2, cache_size=0,
+                failure_mode="raise", max_tokens=1280, max_format_attempts=1, cache_size=0,
             )
             if llm_mode == "llm"
             else RuleBasedBackend()

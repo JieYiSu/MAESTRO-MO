@@ -1,10 +1,10 @@
-# MAESTRO-MO: LLM-Guided Hierarchical Policy Orchestration for Expensive Multi-Objective Optimization
+# Landscape-Gated Surrogate Co-Evolution & MAESTRO-MO
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Framework: PyTorch & EvoX](https://img.shields.io/badge/Framework-PyTorch%20%26%20EvoX-orange.svg)](https://github.com/EMI-Group/evox)
 
-Official code release for **"LLM-Guided Hierarchical Policy Orchestration for Expensive Multi-Objective Optimization"**, including the full **MAESTRO-MO** framework, faithful Python/EvoX reproductions of five recent state-of-the-art (SOTA) surrogate-assisted multi-objective evolutionary algorithms (SAEAs), two analytical four-objective autonomous underwater vehicle (AUV) engineering testbeds, WFG cross-benchmark wrappers, zero-LLM control baselines, and reproducible experimental scripts.
+Official code and supplementary data release for **"Landscape-Gated Surrogate Co-Evolution and an Empirical Audit of LLM Policy Orchestration in Expensive Multi-Objective Optimization"**, including the fast non-LLM landscape-gated backbone (**`LG-CoEvo`**), the audited hierarchical LLM policy orchestrator (**MAESTRO-MO**), faithful Python/EvoX reproductions of five recent state-of-the-art (SOTA) surrogate-assisted multi-objective evolutionary algorithms (SAEAs), two analytical four-objective autonomous underwater vehicle (AUV) engineering testbeds, WFG cross-benchmark wrappers, zero-LLM control baselines, reproducible experimental scripts, and all 21 machine-readable CSV datasets under `supplementary_data/`.
 
 ---
 
@@ -46,7 +46,10 @@ MAESTRO-MO/
 │   ├── run_wfg_generalization.py           # Cross-benchmark WFG1/4/6/7/9 generalization suite
 │   ├── run_revision_controls.py            # Zero-LLM controls (Rule-Based & Random-Policy) on DTLZ/AUV
 │   ├── run_revision_llm_ablations.py       # Clean isolated LLM ablations (w/o-Rollback, w/o-Coordinator-Clean)
+│   ├── run_prompt_decontamination_check.py # DTLZ4–7 prompt-decontamination check with benchmark-agnostic skill library
+│   ├── build_submission_package.py         # Synchronizes all supplementary CSVs and paired_tests.csv (842 rows)
 │   └── recompute_revision_audits.py        # Symmetric full-archive, feasibility, effect-size & telemetry audits
+├── supplementary_data/             # All 21 machine-readable CSV datasets (paired tests, logs, fronts, design_checks)
 ├── run_sota_comparison.py          # Main entry point: MAESTRO-MO vs. 5 SOTA baselines on DTLZ1–DTLZ7
 ├── run_ablation.py                 # Main entry point: Component ablation suite (w/o-Coordinator, w/o-Innovation, w/o-Memory)
 ├── run_auv_engineering.py          # Main entry point: AUV-Path3D and AUV-HullMDO benchmark suite & visualization

@@ -49,13 +49,13 @@ ALG_LABELS = {
 plt.rcParams.update(
     {
         "font.family": "DejaVu Sans",
-        "font.size": 9,
-        "axes.titlesize": 10,
+        "font.size": 10.5,
+        "axes.titlesize": 11.0,
         "axes.titleweight": "bold",
-        "axes.labelsize": 9,
-        "legend.fontsize": 7.5,
-        "xtick.labelsize": 8,
-        "ytick.labelsize": 8,
+        "axes.labelsize": 10.5,
+        "legend.fontsize": 8.3,
+        "xtick.labelsize": 9.5,
+        "ytick.labelsize": 9.5,
         "axes.spines.top": False,
         "axes.spines.right": False,
     }
@@ -200,19 +200,19 @@ def plot_path3d_overview(records: list[dict[str, Any]], out_path: Path) -> None:
         if len(rep_trajs) >= 2:
             break
 
-    fig = plt.figure(figsize=(13.5, 9.6), dpi=300)
-    gs = GridSpec(2, 2, figure=fig, hspace=0.28, wspace=0.24)
+    fig = plt.figure(figsize=(13.5, 10.6), dpi=300)
+    gs = GridSpec(2, 2, figure=fig, hspace=0.48, wspace=0.24)
 
     # (a) 3D 路径与流场/暗礁/海底地形
     ax3d = fig.add_subplot(gs[0, 0], projection="3d")
     _draw_path3d_scene(ax3d, prob, elev=27, azim=-50)
-    ax3d.plot(traj_comp["pts"][:, 0], traj_comp["pts"][:, 1], traj_comp["pts"][:, 2], color="#C0392B", lw=2.6, label=f"MAESTRO-MO Balanced (E={traj_comp['energy_mj']:.2f} MJ)")
-    ax3d.plot(traj_energy["pts"][:, 0], traj_energy["pts"][:, 1], traj_energy["pts"][:, 2], color="#1F618D", lw=1.7, ls="--", label=f"MAESTRO-MO Min-Energy (E={traj_energy['energy_mj']:.2f} MJ)")
-    ax3d.plot(traj_risk["pts"][:, 0], traj_risk["pts"][:, 1], traj_risk["pts"][:, 2], color="#27AE60", lw=1.7, ls="-.", label=f"MAESTRO-MO Min-Risk (R={traj_risk['safety_risk']:.2f})")
+    ax3d.plot(traj_comp["pts"][:, 0], traj_comp["pts"][:, 1], traj_comp["pts"][:, 2], color="#C0392B", lw=2.6, label=f"MAESTRO-MO Balanced ({traj_comp['energy_mj']:.2f} MJ)")
+    ax3d.plot(traj_energy["pts"][:, 0], traj_energy["pts"][:, 1], traj_energy["pts"][:, 2], color="#1F618D", lw=1.7, ls="--", label=f"MAESTRO-MO Min-E ({traj_energy['energy_mj']:.2f} MJ)")
+    ax3d.plot(traj_risk["pts"][:, 0], traj_risk["pts"][:, 1], traj_risk["pts"][:, 2], color="#27AE60", lw=1.7, ls="-.", label=f"MAESTRO-MO Min-Risk ({traj_risk['safety_risk']:.2f})")
     for alg, tr in rep_trajs:
-        ax3d.plot(tr["pts"][:, 0], tr["pts"][:, 1], tr["pts"][:, 2], color=ALG_COLORS[alg], lw=1.5, ls=":", alpha=0.9, label=f"{alg} Balanced")
+        ax3d.plot(tr["pts"][:, 0], tr["pts"][:, 1], tr["pts"][:, 2], color=ALG_COLORS[alg], lw=1.5, ls=":", alpha=0.9, label=f"{alg}")
     ax3d.set_title("(a) 3D Trajectory in Current & Seamount Field")
-    ax3d.legend(loc="upper left", fontsize=7.6, framealpha=0.90)
+    ax3d.legend(loc="upper center", bbox_to_anchor=(0.48, -0.02), ncol=2, fontsize=7.8, framealpha=0.94)
 
     # (b) XY 俯视洋流速度场 + 暗礁投影 + 路径绕行
     ax_xy = fig.add_subplot(gs[0, 1])
@@ -239,7 +239,7 @@ def plot_path3d_overview(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_xy.set_xlabel("X (m)")
     ax_xy.set_ylabel("Y (m)")
     ax_xy.set_title("(b) Top-Down Ocean Current & Obstacle Avoidance")
-    ax_xy.legend(loc="upper left", fontsize=7.4, framealpha=0.92, ncol=2)
+    ax_xy.legend(loc="upper left", fontsize=8.0, framealpha=0.92, ncol=2)
 
     # (c) 沿程深度剖面与对水速度剖面
     ax_z = fig.add_subplot(gs[1, 0])
@@ -262,14 +262,14 @@ def plot_path3d_overview(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_v.tick_params(axis="y", labelcolor="#2E86AB")
     lines1, labels1 = ax_z.get_legend_handles_labels()
     lines2, labels2 = ax_v.get_legend_handles_labels()
-    ax_z.legend(lines1 + lines2, labels1 + labels2, loc="lower left", fontsize=7.5, framealpha=0.90, ncol=2)
+    ax_z.legend(lines1 + lines2, labels1 + labels2, loc="lower left", fontsize=7.6, framealpha=0.90, ncol=2)
     ax_z.set_title("(c) Depth, Seabed Clearance & Speed Profile (MAESTRO-MO)")
 
     # (d) 4 目标归一化平行坐标图
     ax_pc = fig.add_subplot(gs[1, 1])
     _plot_parallel_coordinates(ax_pc, records, "AUV-Path3D", prob.objective_names)
     ax_pc.set_title("(d) Normalized 4-Objective Pareto Front Trade-offs")
-    ax_pc.legend(loc="upper right", fontsize=7.6, framealpha=0.92, ncol=2)
+    ax_pc.legend(loc="upper right", fontsize=8.1, framealpha=0.92, ncol=2)
 
     fig.suptitle("AUV-Path3D (D=30, M=4): Multi-Objective 3D Trajectory & Velocity Optimization", fontsize=12, fontweight="bold", y=0.97)
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -423,8 +423,8 @@ def plot_hullmdo_design(records: list[dict[str, Any]], out_path: Path) -> None:
     d_pay = prob.decode_design(fx[i_pay])
     d_comp = prob.decode_design(fx[i_comp])
 
-    fig = plt.figure(figsize=(13.5, 10.4), dpi=300)
-    gs = GridSpec(2, 2, figure=fig, hspace=0.58, wspace=0.24)
+    fig = plt.figure(figsize=(13.5, 11.0), dpi=300)
+    gs = GridSpec(2, 2, figure=fig, hspace=0.68, wspace=0.25)
 
     # (a) 2D Myring 轴对称纵剖面（含耐压壳壁厚、桨盘与 CB/CG 标注）
     ax_p = fig.add_subplot(gs[0, 0])
@@ -435,7 +435,7 @@ def plot_hullmdo_design(records: list[dict[str, Any]], out_path: Path) -> None:
     ]
     for label, d_info, col, ls, lw in profiles:
         xg, rg = d_info["x_grid"], d_info["r_grid"]
-        lbl = f"{label}: L={d_info['L']:.2f}m, d={d_info['params']['d']:.2f}m, D={d_info['drag_n']:.1f}N, Vp={d_info['payload_vol_m3']:.2f}m³"
+        lbl = f"{label} (D={d_info['drag_n']:.1f}N, Vp={d_info['payload_vol_m3']:.2f}m³)"
         ax_p.plot(xg, rg, color=col, ls=ls, lw=lw, label=lbl)
         ax_p.plot(xg, -rg, color=col, ls=ls, lw=lw)
 
@@ -453,10 +453,10 @@ def plot_hullmdo_design(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_p.set_ylim(-max_r * 1.45, max_r * 1.45)
     ax_p.set_xlim(-0.15, max(d_drag["L"], d_pay["L"], d_comp["L"]) + 0.35)
     ax_p.set_aspect("equal", adjustable="box")
-    ax_p.set_xlabel("Axial Coordinate x (m)", labelpad=4)
+    ax_p.set_xlabel("Axial Coordinate x (m)", labelpad=6)
     ax_p.set_ylabel("Hull Radius r (m)")
     ax_p.set_title("(a) Optimal Myring Hull Profiles, Shell & Trim (MAESTRO-MO)")
-    ax_p.legend(loc="upper center", bbox_to_anchor=(0.5, -0.52), fontsize=7.0, framealpha=0.92, ncol=2)
+    ax_p.legend(loc="upper center", bbox_to_anchor=(0.5, -0.72), fontsize=8.0, framealpha=0.92, ncol=2)
 
     # (b) 3D 旋转体 Myring 壳体曲面（均衡折中构型）
     ax_3d = fig.add_subplot(gs[0, 1], projection="3d")
@@ -499,13 +499,13 @@ def plot_hullmdo_design(records: list[dict[str, Any]], out_path: Path) -> None:
     ax_sc.set_ylabel("Effective Payload Volume (m³) ↑")
     ax_sc.set_title("(c) Hydrodynamic Drag vs. Payload Volume Pareto Front")
     ax_sc.grid(alpha=0.3)
-    ax_sc.legend(loc="lower right", fontsize=6.8, framealpha=0.90, ncol=2)
+    ax_sc.legend(loc="lower right", fontsize=8.0, framealpha=0.90, ncol=2)
 
     # (d) 4 目标归一化平行坐标图
     ax_pc = fig.add_subplot(gs[1, 1])
     _plot_parallel_coordinates(ax_pc, records, "AUV-HullMDO", prob.objective_names)
     ax_pc.set_title("(d) Normalized 4-Objective MDO Trade-offs")
-    ax_pc.legend(loc="upper right", fontsize=6.8, framealpha=0.90, ncol=2)
+    ax_pc.legend(loc="upper right", fontsize=8.0, framealpha=0.90, ncol=2)
 
     fig.suptitle("AUV-HullMDO (D=10, M=4, 1000m Depth): Coupled Myring Hull, Structure & Propulsion Design", fontsize=12, fontweight="bold", y=0.97)
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
