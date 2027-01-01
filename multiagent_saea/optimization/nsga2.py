@@ -157,6 +157,9 @@ class BudgetedNSGA2(ReferenceMating, Algorithm):
     FORMULA_MIN_STAGNATION_STEPS = 2
     CONTROL_FALLBACK_MAX_FRACTION = 0.50
     CONTROL_RELIABILITY_THRESHOLD = 0.75
+    # Independent switches for controlled experiments. Default behavior is unchanged.
+    enable_directional_inner = True
+    enable_directional_infill = True
 
     def __init__(
         self,
@@ -841,7 +844,7 @@ class BudgetedNSGA2(ReferenceMating, Algorithm):
                 is_degenerate = tail_ratio < 0.16
 
         # 连续多尺度非漏斗前沿：启动纯 PyTorch 向量化 MOEA/D-DirHV-EI 协同内层演化（逐目标 EB Kriging + 闭式 DirHV-EI）
-        if not is_degenerate and self._is_nonfunnel_multiscale_landscape() and self.surrogate.train_x.shape[0] >= 24:
+        if self.enable_directional_inner and not is_degenerate and self._is_nonfunnel_multiscale_landscape() and self.surrogate.train_x.shape[0] >= 24:
             return self._surrogate_inner_evolve_dirhv(gen1_offspring)
 
         # 双参考向量集：退化流形 100% 聚焦自适应射线；真不连续前沿采用 60% 固定 + 40% 自适应
@@ -1629,7 +1632,8 @@ class BudgetedNSGA2(ReferenceMating, Algorithm):
         self._last_dirhv_ei_matrix = None
         self._last_dirhv_ei_ref_dirs = None
         if (
-            self.use_surrogate
+            self.enable_directional_infill
+            and self.use_surrogate
             and self.use_coordinated_portfolio
             and self.surrogate.train_x.ndim == 2
             and self.surrogate.train_x.shape[0] >= 24

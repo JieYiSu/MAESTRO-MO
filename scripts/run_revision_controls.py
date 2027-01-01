@@ -129,18 +129,18 @@ def _auv_feasibility(problem_name: str, x_np: np.ndarray) -> tuple[np.ndarray, n
     return np.asarray(s_ok, dtype=bool), np.asarray(v_ok, dtype=bool)
 
 
-def _run_auv_job(args: tuple[str, str, int]) -> dict:
+def _run_auv_job(args: tuple[str, str, int], *, problem=None, algorithm_class=None, recorder=None) -> dict:
     torch.set_num_threads(1)
     prob_name, variant, seed = args
     torch.set_default_device("cpu")
     np.random.seed(seed)
     torch.manual_seed(seed)
-    inner = AUVPath3DProblem() if prob_name == "AUV-Path3D" else AUVHullMDOProblem()
+    inner = problem if problem is not None else (AUVPath3DProblem() if prob_name == "AUV-Path3D" else AUVHullMDOProblem())
     rec_prob = _RecordingProblem(inner)
     ref = engineering_reference_point(prob_name)
     backend = RuleBasedBackend() if variant == "Rule-Based" else RandomPolicyBackend(seed=seed)
 
-    alg = BudgetedNSGA3(
+    alg = (algorithm_class or BudgetedNSGA3)(
         pop_size=50,
         n_objs=inner.m,
         lb=torch.zeros(inner.d),
@@ -189,6 +189,8 @@ def _run_auv_job(args: tuple[str, str, int]) -> dict:
     runner.run(20)
     elapsed = time.perf_counter() - t0
     X_all, Y_all = rec_prob.stacked_history()
+    if recorder is not None:
+        recorder(X_all, Y_all, runner.algorithm.effective_batch_sizes)
     X_all, Y_all = X_all[:600], Y_all[:600]
     idx = _select_result_indices(Y_all, 25)
     rx, ry = X_all[idx], Y_all[idx]

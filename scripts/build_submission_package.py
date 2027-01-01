@@ -1,13 +1,7 @@
-"""Synchronize ALL submission CSV deliverables into paper/supplement/.
+"""Build the submission tables from paired, per-seed observations.
 
-Generates:
-1. paper/supplement/paired_tests.csv (unified schema: study,problem,D,metric,comparator,p,median_advantage,sign,p_holm)
-   covering: main_full_archive, rule_vs_sota_full_archive, controls_full_archive, wfg_equal_budget,
-   clean_llm_ablations, prompt_decontamination, ablation, sensitivity, threshold_sensitivity, auv_overall, auv_feasible.
-2. paper/supplement/design_checks.csv (all 6 SOTA/Full methods + Rule-Based & Random-Policy note).
-3. Copies dtlz_full_archive_wilcoxon_effects.csv, full_variance_sota_vs_ablation.csv,
-   auv_pf_path3d.csv, auv_pf_hullmdo.csv, wfg_wilcoxon_holm.csv, dtlz_rule_vs_sota_full_archive.csv,
-   dtlz_controls_vs_full_archive.csv, and prompt_decontamination_wilcoxon_holm.csv.
+The signed advantage is always positive for a better comparator. The
+reference, multiplicity family and sample size are explicit for every row.
 """
 
 from __future__ import annotations
@@ -16,7 +10,27 @@ import shutil
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from scipy.stats import wilcoxon
+from scipy.stats import wilcoxon, rankdata
+
+
+def exact_count_test(delta):
+    """Exact paired test for rates formed from integer counts out of 25.
+
+    Use doubled midranks and count sign assignments, excluding tied pairs.
+    Return the direction of the signed-rank sum for a zero median.
+    """
+    counts = np.rint(25 * np.asarray(delta)).astype(int)
+    np.testing.assert_allclose(counts / 25., delta, atol=1e-12, rtol=0)
+    x = counts[counts != 0]
+    if not len(x):
+        return 1., 0.
+    ranks = np.rint(2 * rankdata(abs(x))).astype(int)
+    signed = int(np.sign(x) @ ranks)
+    freq = np.array([1], dtype=np.int64)
+    for r in ranks:
+        freq = np.pad(freq, (r, 0)) + np.pad(freq, (0, r))
+    extreme = abs(2 * np.arange(len(freq)) - ranks.sum()) >= abs(signed)
+    return float(freq[extreme].sum() / freq.sum()), float(signed / ranks.sum())
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
@@ -37,161 +51,121 @@ def _holm(ps: np.ndarray) -> np.ndarray:
 
 
 def build_paired_tests() -> pd.DataFrame:
-    frames: list[pd.DataFrame] = []
+    """Rebuild even on a clean checkout without a previous paired_tests.csv."""
+    rows = []
+    metrics = ("igd_plus", "hv")
+    baselines = ("RVMM", "DirHV-EGO", "EM-SAEA", "SAMOEA-TL2M", "LLM-SAEA")
+    controls = ("Rule-Based", "Random-Policy")
 
-    # 1. main_full_archive (MAESTRO-MO Full vs 5 SOTA, 105 tests/metric; sign of comparator vs Full: + better, = tie, - worse)
-    mf = pd.read_csv(OUT / "revision_audits" / "dtlz_full_archive_wilcoxon_effects.csv")
-    frames.append(pd.DataFrame({
-        "study": "main_full_archive",
-        "problem": mf["problem"],
-        "D": mf["n_var"],
-        "metric": mf["metric"],
-        "comparator": mf["comparator"],
-        "p": mf["p_raw"],
-        "median_advantage": mf["median_full_advantage"],
-        "sign": mf["sign_raw"],
-        "p_holm": mf["p_holm"],
-    }))
+    def read(name):
+        return pd.read_csv(OUT / name)
 
-    # 2. rule_vs_sota_full_archive (LG-CoEvo Rule-Based vs 5 SOTA, 105 tests/metric; sign of Rule-Based vs comp: + wins, = tie, - loses)
-    rs_path = OUT / "revision_controls" / "dtlz_rule_vs_sota_full_archive.csv"
-    if rs_path.exists():
-        rs = pd.read_csv(rs_path)
-        frames.append(pd.DataFrame({
-            "study": "rule_vs_sota_full_archive",
-            "problem": rs["problem"],
-            "D": rs["n_var"],
-            "metric": rs["metric"],
-            "comparator": rs["comparator"],
-            "p": rs["p_raw"],
-            "median_advantage": rs["median_rule_adv"],
-            "sign": rs["rule_sign_raw"],
-            "p_holm": rs["p_holm"],
-        }))
+    def archive(source):
+        return source.rename(columns={"igd_archive": "igd_plus", "hv_archive": "hv"})
 
-    # 3. controls_full_archive (Rule-Based & Random-Policy vs Full on symmetric full-archive)
-    cf_path = OUT / "revision_controls" / "dtlz_controls_vs_full_archive.csv"
-    if cf_path.exists():
-        cf = pd.read_csv(cf_path)
-        frames.append(pd.DataFrame({
-            "study": "controls_full_archive",
-            "problem": cf["problem"],
-            "D": cf["n_var"],
-            "metric": cf["metric"],
-            "comparator": cf["control"],
-            "p": cf["p_raw"],
-            "median_advantage": cf["median_full_adv"],
-            "sign": cf["sign_raw"],
-            "p_holm": cf["p_holm"],
-        }))
+    def compare(study, data, ref, methods, n, *, family="baselines",
+                by_method=False, endpoints=metrics):
+        for (problem, d), group in data.groupby(["problem", "n_var"], sort=True):
+            for method in methods:
+                pair = group[group.variant.isin([method, ref])]
+                if pair.empty or method not in pair.variant.values:
+                    raise ValueError(f"Missing {study} {problem} {d} {method}")
+                for metric in endpoints:
+                    table = pair.pivot(index="seed", columns="variant", values=metric)
+                    # Some controls use only the first ten seeds of a 25-run reference.
+                    table = table.reindex(range(n))
+                    if not np.isfinite(table[[ref, method]].to_numpy()).all():
+                        raise ValueError(f"Incomplete {study} {problem} {d} {method} {metric}")
+                    advantage = (table[method] - table[ref]).to_numpy()
+                    if metric == "igd_plus":
+                        advantage = -advantage
+                    nonzero = advantage[np.abs(advantage) > 1e-15]
+                    p = float(wilcoxon(nonzero, alternative="two-sided").pvalue) if nonzero.size else 1.0
+                    med = float(np.median(advantage))
+                    direction = med
+                    if metric == "strict_rate":
+                        p, rb = exact_count_test(advantage)
+                        if abs(med) <= 1e-15:
+                            direction = rb
+                    tag = method if by_method else family
+                    rows.append(dict(study=study, problem=problem, D=int(d), metric=metric,
+                                     comparator=method, reference=ref, n_pairs=n,
+                                     n_nonzero=nonzero.size, median_advantage=med, direction=direction, p=p,
+                                     family_id=f"{study}/{tag}/{metric}"))
 
-    # 4. wfg_equal_budget
-    wf_path = OUT / "wfg_generalization" / "wfg_wilcoxon_holm.csv"
-    if wf_path.exists():
-        wf = pd.read_csv(wf_path)
-        frames.append(pd.DataFrame({
-            "study": "wfg_equal_budget",
-            "problem": wf["problem"],
-            "D": 30,
-            "metric": wf["metric"],
-            "comparator": wf["comparator"],
-            "p": wf["p_raw"],
-            "median_advantage": wf["full_mean"] - wf["comp_mean"],
-            "sign": wf["sign_raw"],
-            "p_holm": wf["p_holm"],
-        }))
+    dtlz = archive(read("revision_audits/dtlz_per_seed_full_archive.csv"))
+    ctrl = archive(read("revision_controls/dtlz_controls_full_archive_raw.csv"))
+    common = pd.concat([dtlz, ctrl], ignore_index=True)
+    compare("main_full_archive", common, "Full", baselines, 25)
+    compare("rule_vs_sota_full_archive", common, "Rule-Based", baselines, 25)
+    compare("controls_full_archive", common, "Full", controls, 25, by_method=True)
 
-    # 5. clean_llm_ablations (w/o-Rollback & w/o-Coordinator-Clean vs Full)
-    ca_path = OUT / "revision_llm_ablations" / "wilcoxon_holm_vs_full.csv"
-    if ca_path.exists():
-        ca = pd.read_csv(ca_path)
-        frames.append(pd.DataFrame({
-            "study": "clean_llm_ablations",
-            "problem": ca["problem"],
-            "D": ca["n_var"],
-            "metric": ca["metric"],
-            "comparator": ca["variant"],
-            "p": ca["p_raw"],
-            "median_advantage": ca["full_mean"] - ca["var_mean"],
-            "sign": ca["sign_raw"],
-            "p_holm": ca["p_holm"],
-        }))
+    wfg = read("wfg_generalization/raw_results.csv")
+    compare("wfg_equal_budget", wfg, "Full", baselines, 10)
+    compare("wfg_equal_budget", wfg, "Full", ["Rule-Based"], 10, by_method=True)
 
-    # 6. prompt_decontamination (Full-CleanPrompt vs original Full, matched seeds 0-9, full-archive)
-    pd_path = OUT / "prompt_decontamination" / "wilcoxon_holm.csv"
-    if pd_path.exists():
-        pd_df = pd.read_csv(pd_path)
-        frames.append(pd.DataFrame({
-            "study": "prompt_decontamination",
-            "problem": pd_df["problem"],
-            "D": pd_df["n_var"],
-            "metric": pd_df["metric"],
-            "comparator": "Full-CleanPrompt_vs_OrigFull",
-            "p": pd_df["p_raw"],
-            "median_advantage": pd_df["median_clean_adv"],
-            "sign": pd_df["sign_raw"],
-            "p_holm": pd_df["p_holm"],
-        }))
+    ab = read("ablation_suite_llm_v47_final_lhs100_m4_r25/raw_results.csv")
+    compare("ablation", ab, "Full", ["w/o-Coordinator", "w/o-Innovation", "w/o-Memory"],
+            25, by_method=True)
+    for study, runs, reference in (
+        ("clean_llm_ablations", read("revision_llm_ablations/raw_results.csv"), ab),
+    ):
+        keys = ["problem", "n_var"]
+        matched = reference[reference.variant == "Full"].merge(runs[keys].drop_duplicates(), on=keys)
+        compare(study, pd.concat([matched, runs], ignore_index=True), "Full",
+                sorted(runs.variant.unique()), 10, by_method=True)
 
-    # 7. Preserve original ablation, sensitivity, and auv entries from existing paired_tests.csv
-    old_pt = SUPP / "paired_tests.csv"
-    if old_pt.exists():
-        op = pd.read_csv(old_pt)
-        keep = op[op["study"].isin(["ablation", "sensitivity", "auv"])].copy()
-        frames.append(keep)
+    for study, path, ref in (
+        ("sensitivity", "sensitivity_v47_r10/raw_results.csv", "Tr4_eta0.65"),
+        ("threshold_sensitivity", "threshold_sensitivity/raw_results_rule.csv", "default"),
+    ):
+        runs = read(path).rename(columns={"config_id": "variant"})
+        compare(study, runs, ref, sorted(set(runs.variant) - {ref}), 10, family="settings")
 
-    # 8. threshold_sensitivity (tau_scale & G_min vs default)
-    ts_path = OUT / "threshold_sensitivity" / "raw_results_rule.csv"
-    if ts_path.exists():
-        ts = pd.read_csv(ts_path)
-        trows = []
-        for metric, hib in (("igd_plus", False), ("hv", True)):
-            pvals, recs = [], []
-            for (d, p), grp in ts.groupby(["n_var", "problem"], sort=True):
-                dflt = grp[grp["config_id"] == "default"].sort_values("seed")
-                for cid in sorted(c for c in grp["config_id"].unique() if c != "default"):
-                    cur = grp[grp["config_id"] == cid].sort_values("seed")
-                    diff = (dflt[metric].to_numpy() - cur[metric].to_numpy()) if hib else (cur[metric].to_numpy() - dflt[metric].to_numpy())
-                    nz = diff[np.abs(diff) > 1e-15]
-                    pv = float(wilcoxon(nz).pvalue) if nz.size else 1.0
-                    med = float(np.median(diff))
-                    sg = "=" if (pv >= 0.05 or abs(med) <= 1e-15) else ("-" if med > 0 else "+")
-                    pvals.append(pv)
-                    recs.append({"study": "threshold_sensitivity", "problem": p, "D": int(d), "metric": metric, "comparator": cid, "p": pv, "median_advantage": med, "sign": sg})
-            adjs = _holm(np.asarray(pvals))
-            for r, ah in zip(recs, adjs):
-                r["p_holm"] = float(ah)
-                trows.append(r)
-        frames.append(pd.DataFrame(trows))
+    original = read("revision_audits/auv_per_seed_metrics.csv").rename(
+        columns={"hv_stored": "hv", "igd_repro": "igd_plus"})
+    auv = pd.concat([original, read("revision_controls/auv_controls_raw.csv")], ignore_index=True)
+    auv["n_var"] = auv.problem.map({"AUV-Path3D": 30, "AUV-HullMDO": 10})
+    for study, endpoints in (("auv", metrics), ("auv_feasible", ("feas_rate", "feas_hv"))):
+        compare(study, auv, "Full", baselines, 25, endpoints=endpoints)
+        compare(study, auv, "Full", controls, 25, family="controls", endpoints=endpoints)
 
-    # 9. auv_feasible (feasibility rate and fHV paired tests vs Full)
-    af_path = OUT / "revision_audits" / "auv_per_seed_metrics.csv"
-    if af_path.exists():
-        af = pd.read_csv(af_path)
-        arows = []
-        for metric in ("feas_rate", "feas_hv"):
-            pvals, recs = [], []
-            for prob in ("AUV-Path3D", "AUV-HullMDO"):
-                d_val = 30 if prob == "AUV-Path3D" else 10
-                full_p = af[(af["problem"] == prob) & (af["variant"] == "Full")].sort_values("seed")
-                for comp in ("RVMM", "DirHV-EGO", "EM-SAEA", "SAMOEA-TL2M", "LLM-SAEA"):
-                    cp = af[(af["problem"] == prob) & (af["variant"] == comp)].sort_values("seed")
-                    diff = full_p[metric].to_numpy() - cp[metric].to_numpy()
-                    nz = diff[np.abs(diff) > 1e-15]
-                    pv = float(wilcoxon(nz).pvalue) if nz.size else 1.0
-                    med = float(np.median(diff))
-                    sg = "=" if (pv >= 0.05 or abs(med) <= 1e-15) else ("-" if med > 0 else "+")
-                    pvals.append(pv)
-                    recs.append({"study": "auv_feasible", "problem": prob, "D": d_val, "metric": metric, "comparator": comp, "p": pv, "median_advantage": med, "sign": sg})
-            adjs = _holm(np.asarray(pvals))
-            for r, ah in zip(recs, adjs):
-                r["p_holm"] = float(ah)
-                arows.append(r)
-        frames.append(pd.DataFrame(arows))
+    compare("backbone_ablation", read("backbone_ablation/backbone_raw.csv"), "Rule-Based",
+            ["Fixed-5", "Fixed-25", "Isotropic", "Scalar-infill", "Fixed-APD"], 10, by_method=True)
+    def read_exact(name):
+        return pd.read_csv(OUT / name, float_precision="round_trip")
 
-    all_df = pd.concat(frames, ignore_index=True)
-    all_df = all_df[["study", "problem", "D", "metric", "comparator", "p", "median_advantage", "sign", "p_holm"]]
-    return all_df
+    compare("wfg_rule_vs_sota", read_exact("wfg_generalization/raw_results.csv"),
+            "Rule-Based", baselines, 10)
+    gate = pd.concat([read_exact("backbone_ablation/backbone_raw.csv"),
+                      read_exact("p1_followup/gate_off_raw.csv")], ignore_index=True)
+    for reference in ("Fixed-25", "Rule-Based"):
+        compare("landscape_gate", gate, reference, ["Gate-off"], 10, family=reference)
+    # All three pairwise contrasts belong to the same 63-test family per endpoint.
+    shared = read_exact("p1_followup/common_action_raw.csv")
+    compare("common_action", shared, "LLM-param", ["Rule-param", "Random-param"], 25, family="all_pairs")
+    compare("common_action", shared, "Rule-param", ["Random-param"], 25, family="all_pairs")
+    feasible = read_exact("p2_review/feasibility_first_raw.csv")
+    for reference, alternatives in (("Standard", ["Rerank","Search"]),("Rerank", ["Search"])):
+        compare("feasibility_first", feasible, reference, alternatives, 25, family="all_pairs",
+                endpoints=("strict_rate","strict_hv"))
+    transfer = read_exact("p2_review/model_transfer_raw.csv")
+    for reference in ("Full-DeepSeek", "Rule-Based"):
+        compare("model_transfer", transfer, reference, ["Second-model"], 10, family="both_references")
+    compare("core_driver_ablation", read_exact("core_driver_ablation/core_driver_raw.csv"),
+            "LG-CoEvo", ["No-TailCap", "Local-NW", "Matern52-GP", "Fixed-Ref"], 10, by_method=True)
+    frame = pd.DataFrame(rows)
+    family = frame.groupby("family_id")["p"]
+    frame["family_size"] = family.transform("size")
+    frame["p_holm"] = family.transform(lambda ps: _holm(ps.to_numpy()))
+    for col, label in [("p", "sign"), ("p_holm", "sign_holm")]:
+        frame[label] = np.select(
+            [(frame[col] < .05) & (frame.direction > 1e-15),
+             (frame[col] < .05) & (frame.direction < -1e-15)],
+            ["+", "-"], default="=")
+    return frame[["study", "problem", "D", "metric", "comparator", "reference",
+                  "n_pairs", "n_nonzero", "median_advantage", "p", "sign",
+                  "family_id", "family_size", "p_holm", "sign_holm"]]
 
 
 def main() -> None:
@@ -204,6 +178,18 @@ def main() -> None:
 
     # 2. Copy supporting audit & new experiment CSVs
     copies = [
+        (OUT / "p2_review" / name, SUPP / name)
+        for name in ("gate_steps.csv", "failure_diagnostics.csv", "feasibility_first_raw.csv",
+                     "feasibility_first_designs.csv", "feasibility_first_tests.csv",
+                     "model_transfer_raw.csv", "model_transfer_tests.csv")
+    ] + [
+        (OUT / "p1_followup" / name, SUPP / name)
+        for name in ("gate_off_raw.csv", "gate_off_wilcoxon_holm.csv", "common_action_raw.csv",
+                     "common_action_wilcoxon_holm.csv", "wfg_rule_vs_sota.csv")
+    ] + [
+        (OUT / "backbone_ablation" / name, SUPP / name)
+        for name in ("backbone_raw.csv", "backbone_wilcoxon_holm.csv")
+    ] + [
         (OUT / "revision_audits" / "dtlz_full_archive_wilcoxon_effects.csv", SUPP / "dtlz_full_archive_wilcoxon_effects.csv"),
         (OUT / "revision_audits" / "dtlz_full_archive_summary.csv", SUPP / "dtlz_full_archive_summary.csv"),
         (OUT / "revision_audits" / "full_variance_sota_vs_ablation.csv", SUPP / "full_variance_sota_vs_ablation.csv"),
@@ -220,9 +206,11 @@ def main() -> None:
         (OUT / "wfg_generalization" / "wfg_wilcoxon_holm.csv", SUPP / "wfg_wilcoxon_holm.csv"),
         (OUT / "revision_llm_ablations" / "raw_results.csv", SUPP / "clean_llm_ablations_raw.csv"),
         (OUT / "revision_llm_ablations" / "wilcoxon_holm_vs_full.csv", SUPP / "clean_llm_ablations_wilcoxon_holm.csv"),
+    ] + [
+        (OUT / "core_driver_ablation" / name, SUPP / name)
+        for name in ("core_driver_raw.csv", "core_driver_wilcoxon_holm.csv")
+    ] + [
         (OUT / "threshold_sensitivity" / "raw_results_rule.csv", SUPP / "threshold_sensitivity_raw.csv"),
-        (OUT / "prompt_decontamination" / "raw_results.csv", SUPP / "prompt_decontamination_raw.csv"),
-        (OUT / "prompt_decontamination" / "wilcoxon_holm.csv", SUPP / "prompt_decontamination_wilcoxon_holm.csv"),
     ]
     for src, dst in copies:
         if src.exists():
@@ -230,6 +218,45 @@ def main() -> None:
             print(f"  Copied {dst.name} ({dst.stat().st_size:,} bytes)")
         else:
             print(f"  MISSING (skipped): {src}")
+
+
+    # Both AUV tables display Holm decisions. Retain the unadjusted tests
+    # in explicitly named columns for readers reproducing earlier summaries.
+    summary_file = SUPP / "auv_feasibility_summary.csv"
+    summary = pd.read_csv(summary_file)
+    index = pt[pt.study == "auv_feasible"].set_index(["problem", "comparator", "metric"])
+    for metric in ["feas_rate", "feas_hv"]:
+        field = metric + "_vs_full"
+        summary[field + "_raw"] = summary[field]
+        for i, row in summary.iterrows():
+            if row["variant"] != "Full":
+                test = index.loc[(row["problem"], row["variant"], metric)]
+                summary.at[i, field] = f"{test.sign_holm} (p_holm={test.p_holm:.6g})"
+    summary.to_csv(summary_file, index=False)
+
+    # The terminal policy flag is distinct from an expression evaluation counter.
+    full = pd.read_csv(OUT / "ablation_suite_llm_v47_final_lhs100_m4_r25/raw_results.csv")
+    full = full.loc[full.variant == "Full"]
+    telemetry_file = SUPP / "action_activation_and_memory_summary.csv"
+    telemetry = pd.read_csv(telemetry_file)
+    telemetry["formula_effective_rate_pooled"] = (
+        full.formula_effective_activations.sum() / full.formula_activation_attempts.sum())
+    telemetry["runs_with_final_acquisition_expression"] = int(full.acquisition_formula_active.sum())
+    telemetry.to_csv(telemetry_file, index=False)
+
+    # The legacy rule_sign columns describe the reference method. Also supply
+    # comparator-oriented signs matching the unified registry.
+    rule_file = SUPP / "dtlz_rule_vs_sota_full_archive.csv"
+    rule = pd.read_csv(rule_file)
+    for kind in ["raw", "holm"]:
+        rule["sign_" + kind] = rule["rule_sign_" + kind].map({"+": "-", "-": "+", "=": "="})
+    rule.to_csv(rule_file, index=False)
+
+    # Keep the two local submission locations aligned without changing raw results.
+    public_data = ROOT / "supplementary_data"
+    if public_data.is_dir():
+        for name in ["paired_tests.csv", *(dst.name for _, dst in copies)]:
+            shutil.copy2(SUPP / name, public_data / name)
 
 
 if __name__ == "__main__":

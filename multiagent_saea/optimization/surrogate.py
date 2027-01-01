@@ -65,6 +65,11 @@ def normalize_surrogate_family(name: str) -> str:
 class KernelSurrogate(nn.Module):
     """支持多模型族与异构集成动态重构的多目标代理模型。"""
 
+    # Applies only to per-objective directional Kriging, before the first fit.
+    enable_directional_ard = True
+    # Upper-tail Winsorization on general surrogates (Q_0.92 + 0.25 * span).
+    enable_upper_tail_cap = True
+
     def __init__(
         self,
         length_scale: float = 0.25,
@@ -371,7 +376,7 @@ class KernelSurrogate(nn.Module):
         l_eff = self._effective_length_scale(dim)
 
         # 仅保留上尾 Winsorization（压制 DTLZ1/3 等极端高值离群点），绝不截断下尾最优 Pareto 前沿梯度
-        if n_samples >= 8:
+        if self.enable_upper_tail_cap and n_samples >= 8:
             q_high = torch.quantile(ty, 0.92, dim=0)
             q_span = (q_high - ty.amin(dim=0)).clamp_min(1e-6)
             upper_cap = q_high + 0.25 * q_span
@@ -1071,7 +1076,7 @@ class KernelSurrogate(nn.Module):
         # 第二组：逐目标 ARD 3 网格 Cholesky（仅在样本充分时启用，BIC/AICc 防过拟合门控 delta_nll >= 2.0）
         ard_specs: dict[int, dict[str, object]] = {}
         dim = int(tx_act.shape[1])
-        if n_act >= max(32, 3 * dim) and dim > 1:
+        if self.enable_directional_ard and n_act >= max(32, 3 * dim) and dim > 1:
             xc = tx_act - tx_act.mean(dim=0, keepdim=True)
             xn = xc / xc.std(dim=0, unbiased=False, keepdim=True).clamp_min(1e-6)
             top_k = max(4, n_act // 5)
